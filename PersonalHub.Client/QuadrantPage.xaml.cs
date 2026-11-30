@@ -520,6 +520,7 @@ namespace PersonalHub.Client
             return text.Length <= max ? text : text[..max] + "…";
         }
 
+
         // ============================================================
         // 已落实 / 成果 / 删除
         // ============================================================
@@ -897,10 +898,10 @@ namespace PersonalHub.Client
         private async Task ConvertToGoalAsync(LocalIdea idea)
         {
             string? title = await TextEditorPage.ShowAsync("转成目标",
-                initial: idea.Text,
+                initial: TextShape.Condense(idea.Text, 30),
                 placeholder: "改成一句能判断「做没做完」的话",
                 compact: false,
-                maxLength: 120);
+                maxLength: 60);
 
             if (title is null) return;
             if (title.Length == 0) return;
@@ -968,6 +969,20 @@ namespace PersonalHub.Client
             var goal = goals.ElementAtOrDefault(Array.IndexOf(options, pick));
             if (goal is null) return;
 
+            // 想法原文常常是一整段（带背景和情绪），整段直接当小项名，表格里会挤成一片。
+            // 但**不压缩、不限字数**：小项详情面板能滚，长名字不会再把内容顶出屏幕；
+            // 之前那个"取第一句"的预填遇到 "1. xxx" 会在编号的点上切断，预填出来就一个「1」
+            // （用户真遇到了）。原文整段丢进输入框，想改就改，不改也是完整的。
+            string? title = await TextEditorPage.ShowAsync("转成小项",
+                initial: (idea.Text ?? string.Empty).Trim(),
+                placeholder: "一句话说清这条要做完什么",
+                compact: true,
+                maxLength: 0);
+
+            if (title is null) return;
+            title = title.Trim();
+            if (title.Length == 0) return;
+
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
             var existing = await _goalSteps.GetAllAsync();
@@ -977,7 +992,7 @@ namespace PersonalHub.Client
             {
                 Id = Guid.NewGuid().ToString("N"),
                 GoalId = goal.Id,
-                Title = (idea.Text ?? string.Empty).Trim(),
+                Title = title,
                 Status = 0,
                 PieceCode = "work",
                 EstimateMin = 0,

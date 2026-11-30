@@ -18,8 +18,19 @@ namespace PersonalHub.Client
         /// <summary>自动时间片（安静，IMPORTANCE_MIN）。</summary>
         public const string Segment = "segment_service";
 
-        /// <summary>番茄钟进行中（倒计时 + 暂停/结束按钮）。</summary>
-        public const string Pomodoro = "pomodoro_service";
+        /// <summary>番茄钟进行中（倒计时 + 暂停/结束按钮）。
+        ///
+        /// **为什么要 v2**：v1（"pomodoro_service"）建成了 IMPORTANCE_LOW，
+        /// Android 把 LOW 的通知归进"静默通知"区、默认折叠成一行 ——
+        /// 通知上的「暂停 / 继续」「结束」两个按钮要手动展开才看得到，
+        /// 用户的原话就是"通知栏里没有停止、开始这些按钮"。
+        /// 渠道一旦建好，app 改不了它的 importance（只有用户能改），
+        /// 所以只能换一个 id 重建，再把老的删掉。
+        /// </summary>
+        public const string Pomodoro = "pomodoro_service_v2";
+
+        /// <summary>v1 番茄钟渠道（LOW）。只用于删除。</summary>
+        private const string PomodoroLegacy = "pomodoro_service";
 
         /// <summary>番茄钟到点提醒。**番茄钟唯一的"响"就靠它**，所以是 High。</summary>
         public const string PomodoroDone = "pomodoro_done";
@@ -40,12 +51,20 @@ namespace PersonalHub.Client
                 segment.SetShowBadge(false);
                 Put(mgr, segment);
 
-                var pomodoro = new NotificationChannel(Pomodoro, "番茄钟进行中", NotificationImportance.Low)
+                // Default（不是 Low）：Low 会被系统折叠进"静默通知"，操作按钮要展开才可见。
+                // Default 又是前台服务通知不炸系统提示的前提，代价是「有提示音」——
+                // 用 SetSound(null, null) 把它静音掉，声音只留给到点那条 High 渠道。
+                var pomodoro = new NotificationChannel(Pomodoro, "番茄钟进行中", NotificationImportance.Default)
                 {
                     Description = "专注倒计时，带「暂停 / 继续」和「结束」",
                 };
                 pomodoro.SetShowBadge(false);
+                pomodoro.SetSound(null, null);
+                pomodoro.EnableVibration(false);
                 Put(mgr, pomodoro);
+
+                // 老的 LOW 渠道留着没用，还会让用户在系统设置里看到两条同名渠道
+                try { mgr.DeleteNotificationChannel(PomodoroLegacy); } catch { }
 
                 // 到点这一条要能吵醒人：High = 横幅 + 声音 + 震动。
                 // 频道建好之后声音由系统管，用户可以在系统设置里单独关掉它，我们不去覆盖。

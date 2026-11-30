@@ -438,7 +438,23 @@ namespace PersonalHub.Client
         // 列表
         // ============================================================
 
+        /// <summary>
+        /// 读库 + 重建列表。整段兜一层：这页的调用点大多是 `async void`（搜索/筛选/换范围），
+        /// 一旦这里抛出去，安卓上直接闪退 —— 让它变成页脚一行字，比让 App 消失好。
+        /// </summary>
         private async Task LoadAsync()
+        {
+            try
+            {
+                await LoadCoreAsync();
+            }
+            catch (Exception ex)
+            {
+                ReportError("读取", ex);
+            }
+        }
+
+        private async Task LoadCoreAsync()
         {
             int seq = ++_loadSeq;
             var snap = await QueryAsync();
@@ -475,7 +491,14 @@ namespace PersonalHub.Client
             }
 
             // id → 正文（含作废/删除的行：目标不在了也要能显示"已不在库"，而不是 id）
-            _textById = snap.All.ToDictionary(x => x.Id, x => Shorten(x.Text, 30));
+            // GroupBy 而不是直接 ToDictionary：同一个 id 出现两次时 ToDictionary 会抛 ArgumentException
+            // （参数重复），那是整页崩掉，而不是某一行显示得难看。
+            _textById = snap.All
+                .GroupBy(x => x.Id, StringComparer.Ordinal)
+                .ToDictionary(
+                    g => g.Key,
+                    g => Shorten(g.First().Text, 30),
+                    StringComparer.Ordinal);
 
             var render = snap.Filtered.Take(_renderLimit).ToList();
 
@@ -569,6 +592,18 @@ namespace PersonalHub.Client
         /// </summary>
         private async void OnShowMoreClicked(object? sender, EventArgs e)
         {
+            try
+            {
+                await ShowMoreAsync();
+            }
+            catch (Exception ex)
+            {
+                ReportError("加载更多", ex);
+            }
+        }
+
+        private async Task ShowMoreAsync()
+        {
             int already = _renderLimit;
             _renderLimit += PageSize;
 
@@ -594,7 +629,8 @@ namespace PersonalHub.Client
         {
             foreach (var idea in render)
             {
-                long? day = idea.CreatedAt > 0
+                // 时间戳是垃圾值就归到「时间未知」那组 —— 别让它把整页渲染带走（见 PlausibleMs）
+                long? day = PlausibleMs(idea.CreatedAt)
                     ? Period.DayStartOf(idea.CreatedAt).ToUnixTimeMilliseconds()
                     : null;
 
@@ -879,59 +915,122 @@ namespace PersonalHub.Client
         /// </summary>
         private Label BuildBody(LocalIdea idea)
         {
-            var label = new Label
-            {
-                FontSize = 14,
-                LineBreakMode = LineBreakMode.TailTruncation,
-                MaxLines = 4,
-            };
-
             string text = idea.Text ?? string.Empty;
 
             // 作废的行：灰字 + 删除线，不再做命中高亮 ——
             // 废案不值得扫读，高亮的琥珀底反而会把它衬得太显眼。
             if (idea.IsVoided)
             {
-                label.Text = text;
-                label.TextColor = Color.FromArgb("#9A9A96");
-                label.TextDecorations = TextDecorations.Strikethrough;//中位线
-                return TextPeek.Attach(label, () => idea.Text);
+                var dead = PlainBody(text);
+                dead.TextColor = Color.FromArgb("#9A9A96");
+                dead.TextDecorations = TextDecorations.Strikethrough;//中位线
+                return TextPeek.Attach(dead, () => idea.Text);
             }
 
             var ranges = MatchRanges(text);
 
+            // 没命中：纯文本 + 原生截断（这条路一直是好的）
             if (ranges.Count == 0)
-            {
-                label.Text = text;
-            }
-            else
-            {
-                var formatted = new FormattedString();
-                int pos = 0;
+                return TextPeek.Attach(PlainBody(text), () => idea.Text);
 
-                foreach (var (start, length) in ranges)
+            // ============================================================
+            // 有命中：只画命中附近的一小段，而且这条 Label 不给 MaxLines / LineBreakMode
+            //
+            // 之前是整段正文套 FormattedText，同时开 MaxLines=4 + TailTruncation。
+            // Android 上这三样凑在一起，原生测量阶段会抛
+            //   Java.Lang.IndexOutOfBoundsException: measureLimit (25) is out of ...
+            // （xamarin/Xamarin.Forms#15000，MAUI 到现在没修）。
+            // 这个异常是从 Java 的 onMeasure/onLayout 里抛回来的，托管层的 try/catch 收不到，
+            // 默认处理是终止进程 —— 症状正好是"搜索一出结果 App 就没了，连崩溃框都弹不出来"。
+            //
+            // 所以命中态改成：自己裁一段 ≤90 字的片段（命中靠前、头尾补「…」），
+            // Label 不设 MaxLines 让它自由换行 —— 高度天然就是 3~5 行，和原来观感一致，
+            // 但不再走原生的省略号截断逻辑，也就不会踩那个越界。
+            // 全文点一下卡片（TextPeek）照样能看。
+            // ============================================================
+            var (snippet, skip) = BuildSnippet(text, ranges);
+
+            var label = new Label
+            {
+                FontSize = 14,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+
+            var formatted = new FormattedString();
+            int pos = 0;
+
+            foreach (var (start, length) in ranges)
+            {
+                // 片段坐标 = 原文坐标 - 片段起点（被切掉的部分直接跳过）
+                int s = start - skip;
+                int e = s + length;
+
+                if (e <= 0) continue;                  // 整段落在窗口左边（已补的「…」里）
+                if (s >= snippet.Length) break;        // 后面都在窗口右边了
+
+                s = Math.Max(0, s);
+                e = Math.Min(snippet.Length, e);
+                if (s < pos) s = pos;                  // 防御：区间只在前面重叠过一点
+                if (e <= s) continue;
+
+                if (s > pos)
+                    formatted.Spans.Add(new Span { Text = snippet.Substring(pos, s - pos) });
+
+                // 高亮 Span 必须显式给颜色：深色主题下不写 TextColor 会变成浅字压浅底
+                formatted.Spans.Add(new Span
                 {
-                    if (start > pos)
-                        formatted.Spans.Add(new Span { Text = text.Substring(pos, start - pos) });
+                    Text = snippet.Substring(s, e - s),
+                    TextColor = Color.FromArgb("#412402"),
+                    BackgroundColor = Color.FromArgb("#FAC775"),
+                });
 
-                    // 高亮 Span 必须显式给颜色：深色主题下不写 TextColor 会变成浅字压浅底
-                    formatted.Spans.Add(new Span
-                    {
-                        Text = text.Substring(start, length),
-                        TextColor = Color.FromArgb("#412402"),
-                        BackgroundColor = Color.FromArgb("#FAC775"),
-                    });
-
-                    pos = start + length;
-                }
-
-                if (pos < text.Length)
-                    formatted.Spans.Add(new Span { Text = text.Substring(pos) });
-
-                label.FormattedText = formatted;
+                pos = e;
             }
 
+            if (pos < snippet.Length)
+                formatted.Spans.Add(new Span { Text = snippet.Substring(pos) });
+
+            label.FormattedText = formatted;
             return TextPeek.Attach(label, () => idea.Text);
+        }
+
+        /// <summary>
+        /// 正文的"素版"：不带任何 Span，交给原生截断。
+        /// MaxLines=4 + TailTruncation 在纯 Text 下是安全的（出问题的是 FormattedText 那条路）。
+        /// </summary>
+        private static Label PlainBody(string text) => new()
+        {
+            Text = text,
+            FontSize = 14,
+            LineBreakMode = LineBreakMode.TailTruncation,
+            MaxLines = 4,
+        };
+
+        /// <summary>
+        /// 从正文里切出命中窗口：总长 ≤ 90 字，第一个命中前面留 24 字上下文。
+        /// 返回的 <paramref name="skip"/> 是片段起点在原文里的下标（带前导「…」时再减 1），
+        /// 用来把命中区间换算到片段坐标。
+        /// </summary>
+        private static (string Text, int Skip) BuildSnippet(
+            string text, List<(int Start, int Length)> ranges)
+        {
+            const int Budget = 90;
+            const int Head = 24;
+
+            if (text.Length <= Budget) return (text, 0);
+
+            int hit = ranges[0].Start;
+            int start = Math.Max(0, hit - Head);
+            int end = Math.Min(text.Length, start + Budget);
+
+            // 命中很靠后时，窗口右端会先撞到末尾 → 往前补满预算，别只给半屏字
+            if (end - start < Budget) start = Math.Max(0, end - Budget);
+
+            string body = text[start..end];
+            if (start > 0) body = "…" + body;
+            if (end < text.Length) body += "…";
+
+            return (body, start > 0 ? start - 1 : 0);
         }
 
         // ============================================================
@@ -962,7 +1061,12 @@ namespace PersonalHub.Client
 
                 var title = new Label
                 {
-                    FormattedText = BuildLinkLabel($"{tag} · {text}"),
+                    // 单一颜色的文字不用 FormattedText 硬套 Span：
+                    // 和 MaxLines / TailTruncation 同时用会踩前面说的原生测量越界
+                    // （这段文字来自别的想法，可能带换行）。Text + TextColor 效果一样，风险为零。
+                    Text = $"{tag} · {text}",
+                    TextColor = Color.FromArgb("#185FA5"),
+                    FontSize = 11,
                     LineBreakMode = LineBreakMode.TailTruncation,
                     MaxLines = 1,
                     // 跳转参数：不是 CommandParameter（那是识别器的），从 TappedEventArgs.Parameter 取
@@ -972,7 +1076,6 @@ namespace PersonalHub.Client
                     },
                 };
 
-                // Span 必须显式给 TextColor（深色主题陷阱）—— BuildLinkLabel 统一处理
                 ((TapGestureRecognizer)title.GestureRecognizers[0]).Tapped += OnLinkJumpClicked;
 
                 var unlink = new Button
@@ -1006,7 +1109,9 @@ namespace PersonalHub.Client
 
             var header = new Label
             {
-                FormattedText = BuildLinkLabel($"↔ {links.Count} 条关联 ▸"),
+                Text = $"↔ {links.Count} 条关联 ▸",
+                TextColor = Color.FromArgb("#185FA5"),
+                FontSize = 11,
                 GestureRecognizers =
                 {
                     // 展开行记录在 tag 里，点一下切换 IsVisible（▸/▾ 只换符号，不换结构）
@@ -1016,27 +1121,14 @@ namespace PersonalHub.Client
             ((TapGestureRecognizer)header.GestureRecognizers[0]).Tapped += (s, e) =>
             {
                 linkList.IsVisible = !linkList.IsVisible;
-                header.FormattedText = BuildLinkLabel(
-                    linkList.IsVisible ? $"↔ {links.Count} 条关联 ▾" : $"↔ {links.Count} 条关联 ▸");
+                header.Text = linkList.IsVisible
+                    ? $"↔ {links.Count} 条关联 ▾"
+                    : $"↔ {links.Count} 条关联 ▸";
             };
 
             info.Children.Add(header);
             info.Children.Add(linkList);
         }
-
-        /// <summary>关系行的蓝色小字。Span 显式给 TextColor，深浅主题都读得清。</summary>
-        private static FormattedString BuildLinkLabel(string text) => new()
-        {
-            Spans =
-            {
-                new Span
-                {
-                    Text = text,
-                    TextColor = Color.FromArgb("#185FA5"),
-                    FontSize = 11,
-                },
-            },
-        };
 
         /// <summary>点关联行跳到对面那张卡。不在当前列表里就明说为什么。</summary>
         private async void OnLinkJumpClicked(object? sender, EventArgs e)
@@ -1342,17 +1434,28 @@ namespace PersonalHub.Client
             await PageScroll.ScrollToAsync(_renderedCards[_hitIndex], ScrollToPosition.Center, true);
         }
 
+        /// <summary>
+        /// 毫秒时间戳是不是一个真的日期。
+        ///
+        /// 为什么要有这一句：`DateTimeOffset.FromUnixTimeMilliseconds` 超出 0001~9999 年就抛
+        /// ArgumentOutOfRangeException。库里的 CreatedAt 绝大多数时候都是好的，但**同步回来的
+        /// 一行**可能是 0、可能被截断成垃圾值 —— 而这种行平时看不见（默认只显示最近 100 条），
+        /// 只有"搜全库"的时候才会被读出来渲染 —— 症状就是"一搜索就闪退"。
+        /// 宁可把它排到「时间未知」那组，也不要让一行脏时间把整个 App 带走。
+        /// </summary>
+        private static bool PlausibleMs(long ms) => ms > 0 && ms <= 253402300799999;   // 9999-12-31 23:59:59.999
+
         /// <summary>「10月21日」这种短日期，给"落实时间"用 —— 它只需要到天。</summary>
         private static string FormatDay(long ms)
         {
-            if (ms <= 0) return string.Empty;
+            if (!PlausibleMs(ms)) return string.Empty;
             return DateTimeOffset.FromUnixTimeMilliseconds(ms).ToOffset(Period.Cst).ToString("M月d日");
         }
 
         /// <summary>「14:32」。日期在分节标题上，这里只给时刻；没有时间戳就留空。</summary>
         private static string FormatClock(long ms)
         {
-            if (ms <= 0) return "时间未知";
+            if (!PlausibleMs(ms)) return "时间未知";
             return DateTimeOffset.FromUnixTimeMilliseconds(ms).ToOffset(Period.Cst).ToString("HH:mm");
         }
 
@@ -1394,9 +1497,24 @@ namespace PersonalHub.Client
 
         /// <summary>
         /// 输入即筛，150ms 防抖 —— 每敲一个字就重建 100 张卡会明显卡手。
-        /// 防抖用 CTS 取消上一次：后一次输入把前一次的等待干掉，只有最后一次真正落库。
+        /// 防抖用代数取消上一次：后一次输入把前一次的等待干掉，只有最后一次真正落库。
+        ///
+        /// 整段包在 try 里：`async void` 抛出的异常没有任何人接，安卓上就是**直接闪退**，
+        /// 用户只看到"一搜索就没了"。至少让它变成页脚一行字，能报出来是哪一步。
         /// </summary>
         private async void OnSearchTextChanged(object? sender, TextChangedEventArgs e)
+        {
+            try
+            {
+                await SearchDebouncedAsync(e.NewTextValue);
+            }
+            catch (Exception ex)
+            {
+                ReportError("搜索", ex);
+            }
+        }
+
+        private async Task SearchDebouncedAsync(string? newText)
         {
             int gen = ++_searchGen;
 
@@ -1408,7 +1526,7 @@ namespace PersonalHub.Client
             // 打完字马上离开页面：控件树已经拆了，别再碰
             if (Window is null) return;
 
-            _search = e.NewTextValue ?? string.Empty;
+            _search = newText ?? string.Empty;
             (_searchTerms, _searchExcludes) = ParseSearch(_search);
 
             _renderLimit = PageSize;
@@ -1417,20 +1535,33 @@ namespace PersonalHub.Client
             await LoadAsync();
         }
 
+        /// <summary>
+        /// async void 的统一兜底：把异常变成页脚一行字，而不是让进程消失。
+        /// 安卓上 async void 没人接异常 = 闪退，这里踩过一次（清筛选），别再踩第二次。
+        /// </summary>
+        private void ReportError(string what, Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"[{what}] {ex}");
+            StatusLabel.Text = $"{what}出错：{ex.GetType().Name} · {ex.Message}";
+        }
+
         /// <summary>回车 = 看下一个命中，跟 VS 的 F3 一个意思。</summary>
         private async void OnSearchCompleted(object? sender, EventArgs e)
         {
-            await MoveHitAsync(1);
+            try { await MoveHitAsync(1); }
+            catch (Exception ex) { ReportError("跳转", ex); }
         }
 
         private async void OnPrevHitClicked(object? sender, EventArgs e)
         {
-            await MoveHitAsync(-1);
+            try { await MoveHitAsync(-1); }
+            catch (Exception ex) { ReportError("跳转", ex); }
         }
 
         private async void OnNextHitClicked(object? sender, EventArgs e)
         {
-            await MoveHitAsync(1);
+            try { await MoveHitAsync(1); }
+            catch (Exception ex) { ReportError("跳转", ex); }
         }
 
         /// <summary>
@@ -1504,10 +1635,10 @@ namespace PersonalHub.Client
             // 直接当目标名会变成"我好像每次做完计划就松一口气，然后就不做了"这种没法判断做没做完的句子。
             // 先把它放进编辑框，让人自己把它改小成一句能验证的话。
             string? title = await TextEditorPage.ShowAsync("转成目标",
-                initial: idea.Text,
+                initial: TextShape.Condense(idea.Text, 30),
                 placeholder: "改成一句能判断「做没做完」的话",
                 compact: false,
-                maxLength: 120);
+                maxLength: 60);
 
             if (title is null) return;
             if (title.Length == 0)

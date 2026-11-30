@@ -122,6 +122,20 @@ namespace PersonalHub.Client.Controls
         private readonly VerticalStackLayout _idlePanel;
         private readonly VerticalStackLayout _runningPanel;
 
+        /// <summary>
+        /// Android 上计时中只留这一行。真正的倒计时和「暂停 / 结束」都在通知栏 ——
+        /// 页面里那块 UI 一旦被别的内容盖住就再也点不到，通知栏随时都在。
+        /// （Windows 没有前台服务通知，那边仍然显示 <see cref="_runningPanel"/>。）
+        /// </summary>
+        private readonly Label _runningHint = new()
+        {
+            Text = "🍅 计时中 · 倒计时、暂停、结束都在通知栏",
+            FontSize = 12,
+            TextColor = MutedFg,
+            HorizontalTextAlignment = TextAlignment.Center,
+            IsVisible = false,
+        };
+
         public PomodoroCard(LocalRecordStore<LocalBlock> blocks, PieceSettings settings)
         {
             _settings = settings;
@@ -193,7 +207,7 @@ namespace PersonalHub.Client.Controls
                 StrokeThickness = 1,
                 Padding = new Thickness(14, 12),
                 StrokeShape = new RoundRectangle { CornerRadius = 6 },
-                Content = new VerticalStackLayout { Spacing = 8, Children = { _idlePanel, _runningPanel } },
+                Content = new VerticalStackLayout { Spacing = 8, Children = { _idlePanel, _runningHint, _runningPanel } },
             });
 
             BuildPieceChips();
@@ -470,7 +484,16 @@ namespace PersonalHub.Client.Controls
         {
             bool running = PomodoroState.Running;
             _idlePanel.IsVisible = !running;
+
+#if ANDROID
+            // 计时中不显示时钟和暂停/结束 —— 那些都在通知栏（用户在 R19.5 里定的）。
+            // 这里只留一行文字，告诉他去哪操作，免得以为计时丢了。
+            _runningPanel.IsVisible = false;
+            _runningHint.IsVisible = running;
+#else
             _runningPanel.IsVisible = running;
+            _runningHint.IsVisible = false;
+#endif
 
             if (running)
             {

@@ -8,6 +8,25 @@ namespace PersonalHub.Client
     {
         public static MauiApp CreateMauiApp()
         {
+            // 崩溃收件（临时诊断）：安卓上 async void 抛的异常没人接，进程直接消失，
+            // 界面上什么都不留。这里先把最后一条存下来，下次启动由 App 弹出来 ——
+            // 手机没连电脑、拿不到 logcat 的时候，这是唯一能定位"一搜索就闪退"的路子。
+            AppDomain.CurrentDomain.UnhandledException += (_, e) =>
+                CrashLog.Record(e.ExceptionObject as Exception);
+
+#if ANDROID
+            global::Android.Runtime.AndroidEnvironment.UnhandledExceptionRaiser += (_, e) =>
+            {
+                CrashLog.Record(e.Exception);
+
+                // 从 Java 侧抛回托管层的异常（典型：控件在原生 onMeasure / onLayout 里炸），
+                // 默认处理是**终止进程** —— 没有弹框、没有堆栈，就是"闪退"。
+                // 这里改成吞掉：这一帧的排版作废，下一帧照常画。宁可画面偶尔错位，
+                // 也不要整个 App 消失；异常已经记进 CrashLog，下次启动能看到。
+                e.Handled = true;
+            };
+#endif
+
             var builder = MauiApp.CreateBuilder();
             builder
                 .UseMauiApp<App>()

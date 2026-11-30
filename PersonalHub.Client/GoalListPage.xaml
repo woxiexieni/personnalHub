@@ -4,90 +4,94 @@
              x:Class="PersonalHub.Client.GoalListPage"
              Title="目标总览">
 
-    <Grid RowDefinitions="Auto,Auto,*" Padding="14,12" RowSpacing="10">
+    <!-- 外层多包一层 Grid：第二层是底部操作面板的宿主，覆盖整页。
+         面板不放 NavPage —— 它必须"浮在当前页上方"，推页面会丢掉上下文（还要再返回）。 -->
+    <Grid>
 
-        <VerticalStackLayout Grid.Row="0" Spacing="2">
+        <Grid RowDefinitions="Auto,*" Padding="14,12" RowSpacing="10">
+
+            <VerticalStackLayout Grid.Row="0" Spacing="2">
                 <Label Text="目标总览" FontSize="21" FontAttributes="Bold"/>
-                <Label Text="一行一个目标，点开后直接管理小项和计时。"
+
+                <!-- 统计只回答"还剩多少"：在进行的目标数、小项完成比、已收目标数。
+                     完成的目标不在下面的表格里，全靠这一行留痕迹。 -->
+                <Label x:Name="StatsLabel" Text="" FontSize="12" FontAttributes="Bold"
+                       TextColor="{AppThemeBinding Light=#185FA5, Dark=#7FB3E3}"/>
+
+                <Label Text="点箭头展开小项；小项右边的 ⋯ 是全部操作。"
                        FontSize="11" TextColor="{StaticResource Gray500}" LineBreakMode="WordWrap"/>
-        </VerticalStackLayout>
-
-        <!-- 计时不跳页：只选模式和时间，备注自动使用小项名称。 -->
-        <Border Grid.Row="1" x:Name="TimerPanel" IsVisible="False"
-                Stroke="#C9D8EA" StrokeThickness="1" Padding="12,9">
-            <VerticalStackLayout Spacing="8">
-                <Grid ColumnDefinitions="*,Auto">
-                    <Label Grid.Column="0" x:Name="TimerStepLabel" Text=""
-                           FontSize="13" FontAttributes="Bold"
-                           LineBreakMode="TailTruncation"/>
-                    <Label Grid.Column="1" x:Name="TimerStateLabel" Text="可以开始"
-                           FontSize="10" TextColor="{StaticResource Gray500}"/>
-                </Grid>
-
-                <Grid x:Name="TimerIdlePanel" ColumnDefinitions="Auto,90,Auto,*" ColumnSpacing="8">
-                    <HorizontalStackLayout Grid.Column="0" Spacing="4">
-                        <Button x:Name="CountdownModeBtn" Text="倒计时"
-                                FontSize="10" HeightRequest="30" Padding="9,0" CornerRadius="6"
-                                Clicked="OnCountdownModeClicked"/>
-                        <Button x:Name="StopwatchModeBtn" Text="正计时"
-                                FontSize="10" HeightRequest="30" Padding="9,0" CornerRadius="6"
-                                Clicked="OnStopwatchModeClicked"/>
-                    </HorizontalStackLayout>
-                    <Entry Grid.Column="1" x:Name="TimerMinutesEntry"
-                           Placeholder="分钟" Keyboard="Numeric"
-                           FontSize="11" HeightRequest="32"/>
-                    <Button Grid.Column="2" Text="开始"
-                            FontSize="11" HeightRequest="30" Padding="12,0"
-                            CornerRadius="6" BackgroundColor="#185FA5"
-                            TextColor="White" Clicked="OnTimerStartClicked"/>
-                    <Label Grid.Column="3" Text="备注自动使用小项名称"
-                           FontSize="10" TextColor="{StaticResource Gray500}"
-                           VerticalOptions="Center"/>
-                </Grid>
-
-                <Grid x:Name="TimerRunningPanel" ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8"
-                      IsVisible="False">
-                    <Label Grid.Column="0" x:Name="TimerClockLabel" Text=""
-                           FontSize="22" FontAttributes="Bold" VerticalOptions="Center"/>
-                    <Button Grid.Column="1" x:Name="TimerPauseBtn" Text="暂停"
-                            FontSize="10" HeightRequest="30" Padding="10,0"
-                            CornerRadius="6" BackgroundColor="#F1EFE8"
-                            TextColor="#2C2C2A" Clicked="OnTimerPauseClicked"/>
-                    <Button Grid.Column="2" Text="结束并记入"
-                            FontSize="10" HeightRequest="30" Padding="10,0"
-                            CornerRadius="6" BackgroundColor="#FAEEDA"
-                            TextColor="#854F0B" Clicked="OnTimerStopClicked"/>
-                </Grid>
             </VerticalStackLayout>
-        </Border>
 
-        <ScrollView Grid.Row="2">
-            <VerticalStackLayout Spacing="8">
+            <ScrollView Grid.Row="1">
+                <VerticalStackLayout Spacing="8">
 
-                <Border Stroke="#CFCBC0" StrokeThickness="1" BackgroundColor="#F3F1EB"
-                        Padding="10,8">
-                    <Grid ColumnDefinitions="3*,2*,Auto,Auto" ColumnSpacing="8">
-                        <Label Text="目标" FontSize="10" FontAttributes="Bold"
-                               TextColor="{StaticResource Gray500}"/>
-                        <Label Grid.Column="1" Text="当前小项" FontSize="10"
-                               FontAttributes="Bold" TextColor="{StaticResource Gray500}"/>
-                        <Label Grid.Column="2" Text="推进" FontSize="10"
-                               FontAttributes="Bold" TextColor="{StaticResource Gray500}"/>
-                        <Label Grid.Column="3" Text="状态" FontSize="10"
-                               FontAttributes="Bold" TextColor="{StaticResource Gray500}"/>
-                    </Grid>
-                </Border>
+                    <Border Stroke="#CFCBC0" StrokeThickness="1" BackgroundColor="#F3F1EB"
+                            Padding="10,8">
+                        <Grid ColumnDefinitions="*,Auto,Auto" ColumnSpacing="8">
+                            <Label Text="目标 / 当前小项" FontSize="10" FontAttributes="Bold"
+                                   TextColor="{StaticResource Gray500}"/>
+                            <Label Grid.Column="1" Text="推进" FontSize="10"
+                                   FontAttributes="Bold" TextColor="{StaticResource Gray500}"/>
+                            <Label Grid.Column="2" Text="状态" FontSize="10"
+                                   FontAttributes="Bold" TextColor="{StaticResource Gray500}"/>
+                        </Grid>
+                    </Border>
 
-                <VerticalStackLayout x:Name="GoalRows" Spacing="6"/>
+                    <VerticalStackLayout x:Name="GoalRows" Spacing="6"/>
 
-                <Label x:Name="EmptyLabel" Text=""
-                       FontSize="12" TextColor="{StaticResource Gray500}"
-                       IsVisible="False" Margin="2,8"/>
+                    <Label x:Name="EmptyLabel" Text=""
+                           FontSize="12" TextColor="{StaticResource Gray500}"
+                           IsVisible="False" Margin="2,8"/>
 
-                <Label x:Name="StatusLabel" Text=""
-                       FontSize="11" TextColor="{StaticResource Gray500}"
-                       LineBreakMode="WordWrap"/>
-            </VerticalStackLayout>
-        </ScrollView>
+                    <Label x:Name="StatusLabel" Text=""
+                           FontSize="11" TextColor="{StaticResource Gray500}"
+                           LineBreakMode="WordWrap"/>
+                </VerticalStackLayout>
+            </ScrollView>
+        </Grid>
+
+        <!-- ============ 底部操作面板 ============
+             遮罩自己接管"点空白关闭"；面板内部的点击由面板自己的手势吃掉。 -->
+        <Grid x:Name="SheetHost" IsVisible="False" BackgroundColor="#66000000">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnSheetBackdropTapped"/>
+            </Grid.GestureRecognizers>
+
+            <Border x:Name="SheetCard"
+                    VerticalOptions="End"
+                    StrokeThickness="0"
+                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#232321}"
+                    Padding="16,10,16,18">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="18,18,0,0"/>
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnSheetCardTapped"/>
+                </Border.GestureRecognizers>
+
+                <Grid RowDefinitions="Auto,Auto" RowSpacing="8">
+                    <!-- 抓手固定在最上面，不参与滚动：滚到一半时它给一个"这是弹层"的锚点 -->
+                    <BoxView Grid.Row="0" HeightRequest="4" WidthRequest="38" CornerRadius="2"
+                             Color="{AppThemeBinding Light=#D8D5CC, Dark=#4A4A44}"
+                             HorizontalOptions="Center" VerticalOptions="Center"/>
+
+                    <!-- 标题和内容一起滚。
+                         之前标题在 ScrollView 外面：小项名一长（整段话），标题就占掉大半个屏幕，
+                         面板总高 = 标题 + 内容，直接顶出屏幕顶边 —— 上面几行字被裁在屏幕外，
+                         怎么划都看不到。现在整块一起滚，多长都读得到。
+                         高度上限在 ShowSheetAsync 里按屏幕算（不写死 420，小屏也不溢出）。 -->
+                    <ScrollView x:Name="SheetScroll" Grid.Row="1"
+                                VerticalScrollBarVisibility="Always">
+                        <VerticalStackLayout Spacing="8">
+                            <Label x:Name="SheetTitle" Text="" FontSize="15" FontAttributes="Bold"
+                                   LineBreakMode="WordWrap"/>
+
+                            <!-- 面板内容按用途动态构建（小项操作 / 计时设置） -->
+                            <VerticalStackLayout x:Name="SheetContent" Spacing="8"/>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </Grid>
+            </Border>
+        </Grid>
     </Grid>
 </ContentPage>

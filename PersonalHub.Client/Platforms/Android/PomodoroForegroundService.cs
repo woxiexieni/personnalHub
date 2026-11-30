@@ -284,6 +284,16 @@ namespace PersonalHub.Client.Platforms.Android
                     global::Android.Resource.Drawable.IcMenuCloseClearCancel,
                     ActionStop, 2));
 
+            // Category=Service：告诉系统"这是一条前台服务的常驻通知"，
+            // 别按普通提醒去折叠它 —— 折叠状态下操作按钮是不显示的。
+            // BigTextStyle：小项名常常是整句，contentText 一行放不下，
+            // 展开后被系统截断会让用户分不清在计哪一条。
+            if (OperatingSystem.IsAndroidVersionAtLeast(23))
+            {
+                builder.SetCategory(Notification.CategoryService);
+                builder.SetStyle(new Notification.BigTextStyle().BigText(detail));
+            }
+
             if (OperatingSystem.IsAndroidVersionAtLeast(24) && !PomodoroState.PausedPhase)
             {
                 // 倒计时用系统 Chronometer 递减；正计时从“现在 - 已专注”开始递增。
