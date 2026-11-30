@@ -118,6 +118,16 @@ namespace PersonalHub.Client
         /// <summary>加载代数：防止两次 LoadAsync 交错渲染出两份卡片。</summary>
         private int _loadSeq;
 
+        /// <summary>
+        /// 是否已经加载过一次。首次进入同步加载（离线也立刻有内容）；
+        /// 从四象限这类子页返回时错峰 —— 让 Shell 返回动画先走完，再重建列表。
+        /// R14.5 只把网络补拉挪到后台，没动这里的 await LoadAsync，退出那一下仍顿。
+        /// </summary>
+        private bool _loadedOnce;
+
+        /// <summary>Shell 转场动画时长量级，错峰等待这么久再加载。</summary>
+        private const int TransitionMs = 250;
+
         /// <summary>本轮渲染出来的卡片，供 ↑↓ 跳转与高亮。</summary>
         private readonly List<View> _renderedCards = new();
 
@@ -167,10 +177,23 @@ namespace PersonalHub.Client
         {
             base.OnAppearing();
 
-            // 先渲染本机已有的（离线也立刻有内容）。
-            // 服务端补拉改成后台不 await（R14.5 修「计划行动退出卡一下」）：
-            // 之前 await 在这里，从四象限返回时返回动画跟网络请求抢主线程/导航栈，
-            // 页面还没滑完就顿一下。火后不理，拉到东西了列表自己刷新（Pull 里有订阅路径）。
+            if (!_loadedOnce)
+            {
+                // 首次进入：同步加载，离线也立刻有内容 —— 这一下没有转场动画在抢。
+                _loadedOnce = true;
+                await LoadAsync();
+                _ = PullFromServerAsync();
+                return;
+            }
+
+            // 从子页（四象限/录入等）返回：Shell 返回动画正在跑。
+            // 等动画走完再重建 100 张卡，否则"查库 + 清列表 + 建卡"跟动画抢主线程 → 退出顿一下。
+            // 动画期间旧卡片还留在页面上，视觉上是无缝的。
+            // 记下代数：若等待期间用户又切了筛选/搜索触发新的 LoadAsync，本轮就放弃，避免两批卡片叠一起。
+            int seq = _loadSeq;
+            await Task.Delay(TransitionMs);
+            if (seq != _loadSeq || !IsLoaded) return;
+
             await LoadAsync();
             _ = PullFromServerAsync();
         }

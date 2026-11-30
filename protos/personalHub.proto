@@ -17,6 +17,9 @@ message PingRequest {
 message PingResponse {
     optional bool ok = 1 [default = false];
     optional string server_version = 2;
+    // R22 双机防串库：服务端实例身份（首次启动生成、持久化在 server-instance.txt）。
+    // 客户端发现它和上次同步的不同 = 换库了 = 触发全量对账重传。
+    optional string server_id = 3;
 }
 
 // =====================

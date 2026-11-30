@@ -349,6 +349,21 @@ namespace PersonalHub.Client.Data
                 .ConfigureAwait(false);
         }
 
+        /// <summary>
+        /// R22 双机防串库：把本表所有行（含墓碑）全部置回待同步。
+        ///
+        /// 用途：客户端发现连到了另一个服务端实例（换了库），本地这些行在新库里
+        /// 可能根本不存在 —— 全量对账一遍，新库才追得上本地。
+        ///
+        /// 幂等：重复执行无副作用。还有一层保护作用：镜像/恢复的合并规则是
+        /// 「Synced=false 的行绝不被服务端版本覆盖」，先标记，旧库数据就盖不掉新数据。
+        /// </summary>
+        public async Task MarkAllUnsyncedAsync()
+        {
+            await EnsureReadyAsync().ConfigureAwait(false);
+            await _db.ExecuteAsync($"UPDATE \"{TableName}\" SET Synced = 0").ConfigureAwait(false);
+        }
+
         /// <summary>取全部记录（含墓碑）。只给"表很小"的类型用（模式、目标这类），
         /// 账单/事件那种几千行的表不要调它。</summary>
         public async Task<List<T>> GetAllAsync()

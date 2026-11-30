@@ -38,6 +38,20 @@ namespace PersonalHub.Client.Services
         /// <summary>当前使用的服务端基地址（形如 http://192.168.11.168:5000）；尚未定位时为 null。</summary>
         public string? Address { get; private set; }
 
+        /// <summary>
+        /// 当前服务端的实例身份（R22 双机防串库）。服务端 Ping 时返回，
+        /// 首次启动生成、存 server-instance.txt。两台电脑各跑一个服务端 = 两个不同身份。
+        /// 服务端太旧（没升级）时退化为用地址充当身份 —— 地址变了也算换库，保守但正确。
+        /// </summary>
+        public string? ServerId { get; private set; }
+
+        /// <summary>
+        /// 定位到的服务端实例身份发生变化时触发（含首次连上）。
+        /// 订阅方（ServerSwitchService）在里面判断"是不是换库了"并决定要不要全量对账。
+        /// 注意：触发时还握着 EnsureAsync 内部的锁 —— 订阅方绝不能再调本类的任何方法。
+        /// </summary>
+        public event Action? ServerChanged;
+
         /// <summary>当前通道。未定位时会抛异常，调用前请先 await <see cref="EnsureAsync"/>。</summary>
         public GrpcChannel Channel =>
             _channel ?? throw new InvalidOperationException("尚未定位到服务端地址");
@@ -110,17 +124,29 @@ namespace PersonalHub.Client.Services
                     tried.Add(HostOf(addr));
 
                     var channel = BuildChannel(addr);
-                    if (await VerifyAsync(channel).ConfigureAwait(false))
+                    var verified = await VerifyAsync(channel).ConfigureAwait(false);
+                    if (verified.Ok)
                     {
                         var old = _channel;
                         _channel = channel;
                         Address = addr;
                         ServerLocator.Remember(addr);
 
+                        // R22：实例身份变化 → 通知换库检测（首次连接也通知，让检测方记录基线）
+                        string newId = verified.ServerId ?? addr;
+                        bool idChanged = !string.Equals(ServerId, newId, StringComparison.Ordinal);
+                        ServerId = newId;
+
                         // 旧通道可能还有在途请求，Dispose 会中断它们；只在确实换了地址时释放。
                         try { old?.Dispose(); } catch { /* 忽略 */ }
 
-                        Debug.WriteLine($"[ServerConnection] 已连接 {addr}");
+                        Debug.WriteLine($"[ServerConnection] 已连接 {addr} (id={ServerId})");
+
+                        if (idChanged)
+                        {
+                            try { ServerChanged?.Invoke(); } catch { /* 订阅方异常不拖累定位 */ }
+                        }
+
                         return true;
                     }
 
@@ -138,8 +164,8 @@ namespace PersonalHub.Client.Services
             }
         }
 
-        /// <summary>对候选通道发一次短超时 Ping，确认它确实是我们的服务端。</summary>
-        private static async Task<bool> VerifyAsync(GrpcChannel channel)
+        /// <summary>对候选通道发一次短超时 Ping，确认它确实是我们的服务端，顺带取回实例身份。</summary>
+        private async Task<(bool Ok, string? ServerId)> VerifyAsync(GrpcChannel channel)
         {
             try
             {
@@ -147,11 +173,12 @@ namespace PersonalHub.Client.Services
                 var resp = await client
                     .PingAsync(new Personalhub.PingRequest(), deadline: DateTime.UtcNow.AddSeconds(2))
                     .ConfigureAwait(false);
-                return resp.Ok;
+                if (!resp.Ok) return (false, null);
+                return (true, string.IsNullOrWhiteSpace(resp.ServerId) ? null : resp.ServerId);
             }
             catch
             {
-                return false;
+                return (false, null);
             }
         }
 

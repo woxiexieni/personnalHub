@@ -30,7 +30,9 @@ namespace personalHub.Server.Services
                 new PingResponse()
                 {
                     Ok = true,
-                    ServerVersion = "PersonalHub Server v1.0.0"
+                    ServerVersion = "PersonalHub Server v1.0.0",
+                    // R22：实例身份，客户端靠它识别"换库了"（两台电脑各一个服务端实例）
+                    ServerId = ServerInstance.Id
                 }
 
                 );

@@ -122,6 +122,10 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<RestoreService>();
             builder.Services.AddSingleton<StartupRestoreService>();
 
+            // R22 双机防串库：检测"连到的服务端实例换了"，换了就把本地全量置回待同步，
+            // 走现有同步管线把新库灌满。没有它，手机换服务器后旧行永远不重传（Synced 跟行不跟库）。
+            builder.Services.AddSingleton<ServerSwitchService>();
+
             // 想法的"服务端 → 本机"对齐：想法以前只有上传、没有镜像，
             // 于是卸载重装之后服务端明明有数据、界面却是空的（用户 2026-10-21 报的问题）。
             builder.Services.AddSingleton<IdeaHistoryService>();
@@ -186,6 +190,9 @@ namespace PersonalHub.Client
             app.Services.GetRequiredService<RecordSyncService<LocalIdea>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalProblem>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalIdeaLink>>().Start();
+
+            // R22：换库检测挂在所有同步器之后，订阅 ServerConnection.ServerChanged。
+            app.Services.GetRequiredService<ServerSwitchService>().Start();
 
             // R12：自动记账 —— 把待确认流水的 store 交给静态捕获桥。
             // Android 通知监听服务在 DI 容器外面（系统直接绑定它），只能走静态入口。
