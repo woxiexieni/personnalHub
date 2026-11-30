@@ -610,6 +610,17 @@ namespace PersonalHub.Client
             });
         }
 
+        /// <summary>
+        /// 块行显示名：退役细 code 显示原名并注明归属大卡（吃饭（日常））——库里存细、显示归大，
+        /// 但翻库是看明细的地方，明细行必须还原细名。六卡本体 code 照常走偏好名。
+        /// </summary>
+        private string PieceDisplay(LocalBlock b)
+        {
+            if (Pieces.RetiredNames.TryGetValue(b.PieceCode, out var retired))
+                return $"{retired}（{Pieces.ByCode(b.PieceCode)?.DefaultName ?? retired}）";
+            return _settings.DisplayName(b.PieceCode);
+        }
+
         private Border BuildRow(LocalBlock b)
         {
             string id = b.Id;   // 闭包捕获：指针/点按手势的 sender 归属版本间有差异，闭包不赌版本
@@ -621,7 +632,7 @@ namespace PersonalHub.Client
 
             info.Children.Add(new Label
             {
-                Text = $"{piece?.Emoji} {_settings.DisplayName(b.PieceCode)}",
+                Text = $"{piece?.Emoji} {PieceDisplay(b)}",
                 FontSize = 14,
                 TextColor = Ink,
             });
@@ -721,7 +732,7 @@ namespace PersonalHub.Client
 
             var sb = new StringBuilder();
             sb.AppendLine($"{when:yyyy年M月d日 dddd HH:mm}");
-            sb.AppendLine($"{piece?.Emoji} {_settings.DisplayName(b.PieceCode)} · "
+            sb.AppendLine($"{piece?.Emoji} {PieceDisplay(b)} · "
                 + (b.DurationMin > 0 ? BlockRowEditor.FormatMinutes(b.DurationMin) : "时长未填"));
 
             if (goalName.Length > 0) sb.AppendLine("🎯 " + goalName);

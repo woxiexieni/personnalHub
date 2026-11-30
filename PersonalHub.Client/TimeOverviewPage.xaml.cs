@@ -227,23 +227,177 @@ namespace PersonalHub.Client
             var (from, to) = RangeOf(_period);
             RangeLabel.Text = RangeText(from, to) + $" · {pieces.Sum(p => p.Count)} 条";
 
-            // ---- 按片 ----
+            // ---- 按片（R20：先按别名归并到六卡，服务端/本地都存着细 code，
+            //      不归并的话「日常」会拆成吃饭/陪人/家务/通勤四行各占一条）----
             PieceRows.Children.Clear();
-            var visible = pieces.Where(p => p.Minutes > 0).ToList();
+            var canon = pieces
+                .GroupBy(p => Pieces.Canonical(p.PieceCode), StringComparer.Ordinal)
+                .Select(g => (Code: g.Key, Minutes: g.Sum(x => x.Minutes),
+                              Count: g.Sum(x => x.Count)))
+                .Where(p => p.Minutes > 0)
+                .OrderByDescending(p => p.Minutes)
+                .ToList();
+            var visible = canon.ToList();
             PieceSection.IsVisible = visible.Count > 0;
             PieceHint.Text = visible.Count > 0 ? $"共 {visible.Count} 类" : string.Empty;
 
             int max = visible.Count == 0 ? 1 : Math.Max(1, visible.Max(p => p.Minutes));
             foreach (var p in visible)
             {
-                string name = _settings.DisplayName(p.PieceCode);
+                string name = _settings.DisplayName(p.Code);
                 double ratio = recorded > 0 ? p.Minutes / (double)recorded : 0;
-                PieceRows.Children.Add(BuildRow(name, Fmt(p.Minutes), ratio, p.Minutes / (double)max, BarColor, $"{ratio * 100:F0}%"));
+                PieceRows.Children.Add(BuildRow(name, Fmt(p.Minutes), ratio, p.Minutes / (double)max,
+                    PieceColors.For(p.Code), $"{ratio * 100:F0}%"));
             }
+
+            // ---- 产出 vs 消耗（损益挂卡派生，不用记录时选）----
+            RenderYield(canon, recorded);
 
             EmptySection.IsVisible = visible.Count == 0;
             EmptyLabel.Text = "这段时间还没有时间块";
             FooterLabel.Text = sourceNote;
+
+            // ---- 三层钻取（异步填：靠本地库的细 code / 归目标 / 备注 还原明细）----
+            if (visible.Count > 0)
+            {
+                DrillSection.IsVisible = true;
+                DrillRows.Children.Clear();
+                DrillHint.Text = "按归目标与细分证据还原";
+                _ = RenderDrilldownAsync(from, to);
+            }
+            else
+            {
+                DrillSection.IsVisible = false;
+            }
+        }
+
+        /// <summary>
+        /// R20 一行结论：这段日子产出多少、消耗多少。不评判人，只给事实
+        /// —— "未记录含睡眠"同一条产品哲学：数字不指责，数字只澄清。
+        /// </summary>
+        private void RenderYield(List<(string Code, int Minutes, int Count)> canon, int recorded)
+        {
+            int produce = canon.Where(p => Pieces.YieldOf(p.Code) == "产出").Sum(p => p.Minutes);
+            int consume = canon.Where(p => Pieces.YieldOf(p.Code) == "消耗").Sum(p => p.Minutes);
+            int neutral = recorded - produce - consume;
+
+            YieldSection.IsVisible = recorded > 0;
+            if (recorded == 0) return;
+
+            string period = _period == "today" ? "今天" : _period == "week" ? "这周" : "这段日子";
+            YieldLabel.Text = $"产出 {Fmt(produce)} · 消耗 {Fmt(consume)} · 中性 {Fmt(neutral)}";
+
+            if (consume == 0)
+            {
+                YieldHint.Text = produce > 0 ? $"{period}零消耗——这种日子要留痕，也要小心是没记娱乐" : $"{period}还没有产出记录";
+            }
+            else
+            {
+                double r = produce / (double)consume;
+                YieldHint.Text = r >= 1
+                    ? $"{period}产出是消耗的 {r:F1} 倍"
+                    : $"{period}消耗是产出的 {1 / r:F1} 倍——看看娱乐那几小时想去哪";
+            }
+        }
+
+        // 钻取的细证据集：显示归「日常」/「娱乐」，但库里留着细 code 可以还原
+        private static readonly string[] DailySubCodes = { "meal", "people", "chore", "commute", "tidy", "errand", "chat", "family", "dinner" };
+        private static readonly string[] EntertainSubCodes = { "video", "game", "show", "scroll", "idle" };
+
+        /// <summary>
+        /// R20 三层钻取：折腾按归目标细分；日常/娱乐按细 code（自动段证据/旧记录）细分。
+        /// 手动块点的是六卡本体 code，细分不出来就归"手动"一栏 + 备注。
+        /// </summary>
+        private async Task RenderDrilldownAsync(long from, long to)
+        {
+            try
+            {
+                var blocks = (await _blocks.GetByRangeAsync(from, to))
+                    .Where(b => !b.Deleted && !string.IsNullOrEmpty(b.PieceCode))
+                    .ToList();
+                if (blocks.Count == 0)
+                {
+                    DrillRows.Children.Clear();
+                    return;
+                }
+
+                var goals = (await _goals.GetByRangeAsync(0, long.MaxValue))
+                    .Where(g => !g.Deleted)
+                    .ToDictionary(g => g.Id, g => g.Title, StringComparer.Ordinal);
+
+                void AddGroup(string title, string hint, List<LocalBlock> items, Func<LocalBlock, string> keyOf)
+                {
+                    var card = new VerticalStackLayout { Spacing = 6 };
+                    var head = new Label { Text = title, FontSize = 13, FontAttributes = FontAttributes.Bold };
+                    head.SetAppThemeColor(Label.TextColorProperty, ChipTextLight, ChipTextDark);
+                    card.Children.Add(head);
+                    var sub = new Label { Text = hint, FontSize = 11 };
+                    sub.SetAppThemeColor(Label.TextColorProperty, MutedLight, MutedDark);
+                    card.Children.Add(sub);
+
+                    var groups = items
+                        .GroupBy(keyOf, StringComparer.Ordinal)
+                        .Select(g => (Key: g.Key, Min: g.Sum(b => b.DurationMin), Notes: g.ToList()))
+                        .Where(g => g.Min > 0)
+                        .OrderByDescending(g => g.Min)
+                        .ToList();
+
+                    int total = groups.Sum(g => g.Min);
+                    int top = Math.Max(1, groups.Max(g => g.Min));
+                    foreach (var g in groups)
+                    {
+                        string name = ResolveDrillName(title, g.Key, g.Notes, goals);
+                        double ratio = total > 0 ? g.Min / (double)total : 0;
+                        card.Children.Add(BuildRow(name, Fmt(g.Min), ratio, g.Min / (double)top,
+                            BarColor, $"{ratio * 100:F0}%"));
+                    }
+
+                    DrillRows.Children.Add(card);
+                }
+
+                // 折腾 → 按归目标（PersonalHub / 硬件学习 / 副业调研…）
+                var hustle = blocks.Where(b => Pieces.Canonical(b.PieceCode) == "code").ToList();
+                if (hustle.Count > 0)
+                {
+                    AddGroup("折腾 · 按目标", "细分靠归目标，没归的进「没归目标」", hustle,
+                        b => string.IsNullOrEmpty(b.GoalId) ? "" : b.GoalId);
+                }
+
+                // 日常 → 按细证据（通勤/陪人/家务/吃饭…）
+                var daily = blocks.Where(b => Pieces.Canonical(b.PieceCode) == "daily").ToList();
+                if (daily.Count > 0)
+                {
+                    AddGroup("日常 · 按证据", "自动切片留了细 code；手动记的进「手动」", daily,
+                        b => DailySubCodes.Contains(b.PieceCode) ? b.PieceCode : "manual");
+                }
+
+                // 娱乐 → 按细证据（视频/游戏/刷手机…）
+                var fun = blocks.Where(b => Pieces.Canonical(b.PieceCode) == "entertain").ToList();
+                if (fun.Count > 0)
+                {
+                    AddGroup("娱乐 · 按证据", "细 code 是旧记录与自动段的证据；手动记的进「手动」", fun,
+                        b => EntertainSubCodes.Contains(b.PieceCode) ? b.PieceCode : "manual");
+                }
+
+                if (DrillRows.Children.Count == 0) DrillSection.IsVisible = false;
+            }
+            catch
+            {
+                // 钻取是锦上添花，挂了不能拖垮整页统计
+            }
+        }
+
+        /// <summary>钻取行显示名：目标 id → 标题；细 code → 旧片名；"" → 没归目标；manual → 手动记录。</summary>
+        private string ResolveDrillName(string group, string key, List<LocalBlock> items, Dictionary<string, string> goals)
+        {
+            if (key == "manual") return $"手动 · {group}";
+            if (key.Length == 0) return "没归目标";
+
+            // 折腾组：key 是目标 id
+            if (goals.TryGetValue(key, out var title)) return title;
+
+            // 日常/娱乐组：key 是细 code（meal/people/chore…），显示退役片原名（别走 ByCode，会糊成大卡名）
+            return Pieces.RetiredName(key);
         }
 
         private async Task RenderGoalsAsync(bool online)

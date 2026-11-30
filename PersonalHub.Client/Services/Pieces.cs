@@ -2,83 +2,77 @@ using System.Text.Json;
 
 namespace PersonalHub.Client.Services
 {
-    /// <summary>一个「事情片」：录入页上的一张卡。</summary>
-    public sealed record Piece(string Code, string DefaultName, string Group, string Emoji);
+    /// <summary>一个「事情片」：录入页上的一张卡。Yield = 损益（产出/中性/消耗），分析时派生用，记录时不选。</summary>
+    public sealed record Piece(string Code, string DefaultName, string Yield, string Emoji);
 
     /// <summary>
-    /// 事情片清单（12 个，一级，不做层级）。
+    /// 事情片清单（6 个，目的主轴，2026-11-30 定稿）。
     ///
-    /// 设计约束（来自需求 §4.1）：
-    ///   1. **一级，不做树。** 多一层就多一次决策，而录入只有 1 次点击的预算。
+    /// 设计依据（第一性原理推导 + 分面分类法，讨论记录见 memory 2026-11-30）：
+    ///   1. 旧清单的病根：一维混装"动作/对象/损益"三个维度，选卡时脑子答三道题
+    ///      （"折腾 PersonalHub 算写代码还是学习" = "放在哪里困境"的微观版）。
+    ///   2. 分类跟**目的**走（柳比歇夫 56 年不大改的原因）：赚钱=公司的一切，
+    ///      折腾=自己的一切，日常=生活维持。对象维度长在卡里，「为谁」标记不再需要。
+    ///   3. 粒度 = 检索区分度：吃饭/通勤/家务/陪人的单独查询从未发生，并入"日常"；
+    ///      细分证据保留在库里（自动段细 code / app 包名 / 备注），汇总时钻取还原
+    ///      —— **库里存细、显示归大**。
+    ///   4. 方向锁死：先细后并（合并走别名，可逆），绝不先并后拆（历史捞不回）。
+    ///
+    /// 设计约束（沿用）：
+    ///   1. **一级，不做树。** 录入只有 1 次点击的预算。
     ///   2. `Code` 生成后**永不修改** —— 统计要靠它对上历史。显示名随便改。
-    ///   3. 没有 `project`（做项目）这一片：它不是可观测的活动，
-    ///      真正在发生的是干活 / 写代码 / 学习。目标层已经承载了"做某个项目"。
-    ///
-    /// 收录标准（2026-10 按真实数据重切，见需求 §33）：
-    ///   **片只回答"这是哪种时间"，不回答"具体在干嘛"。**
-    ///   具体在干嘛交给备注；为了谁交给目标。片再往细裂（"写代码-工作/自己"）
-    ///   就会按"业务线 × 活动"爆炸，永远加不完。
-    ///
-    /// 为什么要收缩到 12 个：旧清单 23 个，实际只被点过 8 个，其中 3 个还被当成"不知道该选谁"的筐
-    /// （写文档装了"发版/测试"，写代码装了"上班"，午睡装了夜里睡觉）。
-    /// 片越多，扫视成本越高，而信息量反而下降。
+    ///   3. 损益挂卡派生：赚钱/折腾/运动 = 产出，娱乐 = 消耗，其余中性。
+    ///      「今天值不值」由损益自动算，不用记录时选。
     /// </summary>
     public static class Pieces
     {
-        /// <summary>组的显示顺序。</summary>
-        public static readonly string[] GroupOrder =
-        {
-            "产出", "身体", "生活", "学习", "人际", "消耗", "零散"
-        };
-
         public static readonly IReadOnlyList<Piece> All = new List<Piece>
         {
-            new("code",      "写代码",   "产出", "⌨"),
-            new("work",      "干活",     "产出", "✎"),
-            new("review",    "写复盘",   "产出", "☆"),
-
-            new("sleep",     "睡觉",     "身体", "☾"),
-            new("meal",      "吃饭",     "身体", "○"),
-            new("sport",     "运动",     "身体", "▲"),
-
-            new("commute",   "通勤",     "生活", "→"),
-            new("chore",     "家务杂事", "生活", "■"),
-
-            new("learn",     "学习",     "学习", "◈"),
-
-            new("people",    "陪人",     "人际", "♥"),
-
-            new("entertain", "娱乐",     "消耗", "▷"),
-
-            new("idle",      "发呆",     "零散", "…"),
+            new("work",      "赚钱",   "产出", "✎"),
+            new("code",      "折腾",   "产出", "⌨"),
+            new("sleep",     "睡觉",   "中性", "☾"),
+            new("daily",     "日常",   "中性", "■"),
+            new("entertain", "娱乐",   "消耗", "▷"),
+            new("sport",     "运动",   "产出", "▲"),
         };
 
         /// <summary>
         /// 旧片代号 → 现在的片。**只做显示与统计的归并，不动数据库一个字节。**
         ///
-        /// 为什么必须有这张表：显示名靠 <see cref="ByCode"/> 反查，查不到就退化成显示原始
-        /// code（"nap"、"doc"）。合并片时如果直接删清单，历史记录会当场变成英文。
-        /// 有了别名，那 4 条记在「午睡」上的睡觉会正常显示成「睡觉」并归到「睡觉」统计；
-        /// 哪天想拆回来，改这张表一行就行 —— 无需迁移、可逆。
+        /// 2026-11-30 六卡归并：吃饭/陪人/家务/通勤 → daily（细分证据留在原 code 上，
+        /// 钻取时按细 code 还原）；学习/复盘 → code（折腾）；发呆 → entertain。
+        /// 显示名靠 <see cref="ByCode"/> 反查，查不到退化显示原始 code —— 有了别名，
+        /// 历史记录永远显示中文并归到新片统计；哪天想拆回来，改一行即可，可逆。
         /// </summary>
         public static readonly IReadOnlyDictionary<string, string> Alias =
             new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["nap"]      = "sleep",
+
                 ["doc"]      = "work",
                 ["meeting"]  = "work",
-                ["tidy"]     = "chore",
-                ["errand"]   = "chore",
-                ["book"]     = "learn",
-                ["english"]  = "learn",
-                ["leetcode"] = "learn",
-                ["chat"]     = "people",
-                ["family"]   = "people",
-                ["dinner"]   = "people",
+
+                ["meal"]     = "daily",     // 吃饭 → 日常
+                ["people"]   = "daily",     // 陪人 → 日常
+                ["chore"]    = "daily",     // 家务杂事 → 日常
+                ["commute"]  = "daily",     // 通勤 → 日常
+                ["tidy"]     = "daily",
+                ["errand"]   = "daily",
+                ["chat"]     = "daily",
+                ["family"]   = "daily",
+                ["dinner"]   = "daily",
+
+                ["learn"]    = "code",      // 学习 → 折腾
+                ["book"]     = "code",
+                ["english"]  = "code",
+                ["leetcode"] = "code",
+                ["review"]   = "code",      // 写复盘 → 折腾
+
                 ["video"]    = "entertain",
                 ["game"]     = "entertain",
                 ["show"]     = "entertain",
                 ["scroll"]   = "entertain",
+                ["idle"]     = "entertain", // 发呆 → 娱乐（消耗）
             };
 
         /// <summary>
@@ -99,7 +93,51 @@ namespace PersonalHub.Client.Services
             return All.FirstOrDefault(p => string.Equals(p.Code, canon, StringComparison.Ordinal));
         }
 
-        /// <summary>时长档。180 是刻意加的：写代码经常一次超 2 小时，只到 120 会逼人拆错。</summary>
+        /// <summary>损益查询：产出/中性/消耗。不认识的 code 按中性算（宁可不评价，不冤枉）。</summary>
+        public static string YieldOf(string? code)
+        {
+            return ByCode(code)?.Yield ?? "中性";
+        }
+
+        /// <summary>
+        /// 退役片的原名表，专供**钻取层**：库里存细、显示归大 —— 汇总行显示「日常」，
+        /// 点开后的明细行要还原成"吃饭/陪人/家务/通勤"。别用 <see cref="ByCode"/> 查这些
+        /// code（它走别名归并，会把明细也糊成大卡名）。
+        /// </summary>
+        public static readonly IReadOnlyDictionary<string, string> RetiredNames =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["nap"]      = "午睡",
+                ["doc"]      = "写文档",
+                ["meeting"]  = "开会",
+                ["meal"]     = "吃饭",
+                ["people"]   = "陪人",
+                ["chore"]    = "家务杂事",
+                ["commute"]  = "通勤",
+                ["tidy"]     = "收拾",
+                ["errand"]   = "办事",
+                ["chat"]     = "聊天",
+                ["family"]   = "家人",
+                ["dinner"]   = "聚餐",
+                ["learn"]    = "学习",
+                ["book"]     = "读书",
+                ["english"]  = "英语",
+                ["leetcode"] = "刷题",
+                ["review"]   = "写复盘",
+                ["video"]    = "看视频",
+                ["game"]     = "游戏",
+                ["show"]     = "看剧",
+                ["scroll"]   = "刷手机",
+                ["idle"]     = "发呆",
+        };
+
+        /// <summary>退役片原名。不是退役 code 就原样返回。</summary>
+        public static string RetiredName(string? code)
+        {
+            return !string.IsNullOrEmpty(code) && RetiredNames.TryGetValue(code, out var n) ? n : code ?? string.Empty;
+        }
+
+        /// <summary>时长档。180 是刻意加的：折腾经常一次超 2 小时，只到 120 会逼人拆错。</summary>
         public static readonly int[] Durations = { 5, 15, 30, 45, 60, 90, 120, 180 };
     }
 
@@ -305,7 +343,7 @@ namespace PersonalHub.Client.Services
         /// 录入页要展示的片：钉子优先（顺序即钉的顺序），其余按最近 7 天点击频次排，再按清单顺序兜底。
         /// 频次由调用方传进来（它需要读本地库，不该让偏好设置去碰数据库）。
         ///
-        /// 2026-10 清单收缩到 12 个之后，这个列表就是**全部片**，不再有"前排 6 个 + 展开"两层。
+        /// 2026-11-30 清单收缩到 6 个之后，这个列表就是**全部片**，不再有"前排 6 个 + 展开"两层。
         /// 少一次"要不要展开"的判断，而 12 个仍然是一屏能扫完的量。
         /// </summary>
         public List<Piece> FrontRow(IReadOnlyDictionary<string, int> freq7d, int slots = 99)

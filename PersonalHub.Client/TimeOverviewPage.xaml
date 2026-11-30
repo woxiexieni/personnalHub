@@ -70,6 +70,26 @@
                     <VerticalStackLayout x:Name="PieceRows" Spacing="10"/>
                 </VerticalStackLayout>
 
+                <!-- R20 产出vs消耗：损益挂卡派生，一行回答"这段日子值不值"。 -->
+                <Border x:Name="YieldSection" Stroke="{StaticResource Gray300}" StrokeThickness="1"
+                        Padding="16,12" IsVisible="False">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="产出 vs 消耗" FontSize="12" TextColor="{StaticResource Gray500}"/>
+                        <Label x:Name="YieldLabel" Text=" " FontSize="15" FontAttributes="Bold"/>
+                        <Label x:Name="YieldHint" Text=" " FontSize="12" TextColor="{StaticResource Gray500}"/>
+                    </VerticalStackLayout>
+                </Border>
+
+                <!-- R20 三层钻取：库里存细、显示归大 —— 目的占比之下按目标/细code还原明细。 -->
+                <VerticalStackLayout x:Name="DrillSection" Spacing="10" IsVisible="False">
+                    <Grid ColumnDefinitions="*,Auto">
+                        <Label Text="钻取明细" Style="{StaticResource SubHeadline}" VerticalOptions="Center"/>
+                        <Label x:Name="DrillHint" Grid.Column="1" Text="" FontSize="11"
+                               TextColor="{StaticResource Gray500}" VerticalOptions="Center"/>
+                    </Grid>
+                    <VerticalStackLayout x:Name="DrillRows" Spacing="12"/>
+                </VerticalStackLayout>
+
                 <!-- 目标累计投入（全量，来自服务端；本地只有 30 天，算不出来） -->
                 <VerticalStackLayout x:Name="GoalSection" Spacing="10" IsVisible="False">
                     <Grid ColumnDefinitions="*,Auto">

@@ -417,7 +417,12 @@ namespace PersonalHub.Client.Services
 
         /// <summary>
         /// 包名 → 片代号。刻意只收录**高置信**的映射：
-        /// 短视频/游戏/音乐/视频 ≈ 娱乐，聊天 ≈ 陪人，电商/支付/生活服务 ≈ 家务杂事。
+        /// 短视频/游戏/音乐/视频 ≈ 娱乐，聊天/电商/支付/生活服务 ≈ 日常（陪人+家务的细证据），
+        /// 办公套件 ≈ 赚钱。浏览器、系统应用、工具类一概不猜。
+        ///
+        /// 2026-11-30 六卡目的模型：这里存的是**细分证据 code**（people/chore），
+        /// 显示层走 Pieces.Alias 归并成「日常」——库里存细、显示归大，
+        /// 时间总览页钻取「日常」时还能按细 code 分出陪人/家务。
         /// 浏览器、系统应用、工具类一概不猜 —— 一个错的候选标签比一个空的更伤
         /// （空的自然被人挑，错的会被顺手点过去，污染 blocks 的统计口径）。
         /// </summary>
@@ -433,18 +438,18 @@ namespace PersonalHub.Client.Services
                 ["com.netease.cloudmusic"]     = "entertain",   // 网易云音乐
                 ["com.kuaishou.nebula"]        = "entertain",   // 快手极速版
 
-                // 人际：聊天
+                // 日常：聊天（细证据 code，显示归「日常」）
                 ["com.tencent.mm"]             = "people",      // 微信
                 ["com.tencent.mobileqq"]       = "people",      // QQ
                 ["com.tencent.tim"]            = "people",      // TIM
 
-                // 生活：电商 / 支付 / 生活服务（"家务杂事"是用户自己定的筐）
+                // 日常：电商 / 支付 / 生活服务（细证据 code，显示归「日常」）
                 ["com.eg.android.AlipayGphone"] = "chore",      // 支付宝
                 ["com.taobao.taobao"]           = "chore",      // 淘宝
                 ["com.jingdong.app.mall"]       = "chore",      // 京东
                 ["com.xunmeng.pinduoduo"]       = "chore",      // 拼多多
 
-                // 产出：办公套件（手机上真用它干活的时候远多于刷它的时候）
+                // 赚钱：办公套件（手机上真用它干活的时候远多于刷它的时候）
                 ["com.ss.android.lark"]         = "work",       // 飞书
             };
 

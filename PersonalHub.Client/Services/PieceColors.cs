@@ -19,31 +19,22 @@ namespace PersonalHub.Client.Services
     {
         private static readonly Dictionary<string, Color> Map = new(StringComparer.Ordinal)
         {
-            // 产出：蓝青系
-            ["code"]    = Color.FromArgb("#2F6FBF"),   // 写代码
-            ["work"]    = Color.FromArgb("#3B8AB4"),   // 干活
-            ["review"]  = Color.FromArgb("#6B5CA5"),   // 写复盘
+            // 六卡主色（2026-11-30 目的模型）
+            ["work"]      = Color.FromArgb("#3B8AB4"),   // 赚钱
+            ["code"]      = Color.FromArgb("#2F6FBF"),   // 折腾
+            ["sleep"]     = Color.FromArgb("#5B6B8C"),   // 睡觉（夜里，偏灰蓝）
+            ["daily"]     = Color.FromArgb("#708238"),   // 日常（橄榄绿）
+            ["entertain"] = Color.FromArgb("#A84FA8"),   // 娱乐
+            ["sport"]     = Color.FromArgb("#C24A4A"),   // 运动
 
-            // 身体：橙红系
-            ["sleep"]   = Color.FromArgb("#5B6B8C"),   // 睡觉（夜里，偏灰蓝）
-            ["meal"]    = Color.FromArgb("#C96F2E"),   // 吃饭
-            ["sport"]   = Color.FromArgb("#C24A4A"),   // 运动
-
-            // 生活：土黄系
-            ["commute"] = Color.FromArgb("#9A8A3E"),   // 通勤
-            ["chore"]   = Color.FromArgb("#4E8C57"),   // 家务杂事
-
-            // 学习：青
-            ["learn"]   = Color.FromArgb("#2E8F8F"),   // 学习
-
-            // 人际：粉
-            ["people"]  = Color.FromArgb("#C25B8C"),   // 陪人
-
-            // 消耗：品红
-            ["entertain"] = Color.FromArgb("#A84FA8"), // 娱乐
-
-            // 零散：灰
-            ["idle"]    = Color.FromArgb("#8C8C8C"),   // 发呆
+            // 细分证据色（钻取层显示用；确认段/旧记录里仍会出现这些 code）
+            ["meal"]      = Color.FromArgb("#C96F2E"),   // 吃饭
+            ["commute"]   = Color.FromArgb("#9A8A3E"),   // 通勤
+            ["chore"]     = Color.FromArgb("#4E8C57"),   // 家务杂事
+            ["people"]    = Color.FromArgb("#C25B8C"),   // 陪人
+            ["learn"]     = Color.FromArgb("#2E8F8F"),   // 学习
+            ["review"]    = Color.FromArgb("#6B5CA5"),   // 写复盘
+            ["idle"]      = Color.FromArgb("#8C8C8C"),   // 发呆
         };
 
         /// <summary>块填充色。别名与怪 code 都归一后查，兜底灰。</summary>
