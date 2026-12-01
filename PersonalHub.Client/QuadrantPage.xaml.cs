@@ -77,6 +77,15 @@ namespace PersonalHub.Client
 
         private bool _loading;
 
+        /// <summary>
+        /// R25：页面改单例常驻后，第一次加载与之后再次进入分开对待。
+        /// 首次同步填内容；之后等转场动画走完再刷数据，避免旧的卡片被同步拆重建。
+        /// </summary>
+        private bool _loadedOnce;
+
+        /// <summary>Shell 转场动画时长量级，错峰等待这么久再刷新。</summary>
+        private const int TransitionMs = 250;
+
         public QuadrantPage(
             LocalRecordStore<LocalIdea> ideas,
             RecordSyncService<LocalIdea> ideaSync,
@@ -105,7 +114,17 @@ namespace PersonalHub.Client
         protected override async void OnAppearing()
         {
             base.OnAppearing();
-            await LoadAsync();
+
+            if (!_loadedOnce)
+            {
+                _loadedOnce = true;
+                await LoadAsync();
+                return;
+            }
+
+            // 单例页面再次进入：等返回动画走完再刷，动画期间旧卡片留在页面上（视觉无缝）。
+            await Task.Delay(TransitionMs);
+            if (IsLoaded) await LoadAsync();
         }
 
         // ============================================================

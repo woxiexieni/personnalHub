@@ -161,8 +161,11 @@ namespace PersonalHub.Client
             builder.Services.AddTransient<PatternListPage>();   // 目录 → 行为模式
             builder.Services.AddTransient<PatternDetailPage>(); // 模式列表 → 详情（带 ?id=）
             builder.Services.AddTransient<IdeaEntryPage>();     // 目录 → 想法（记一条）
-            builder.Services.AddTransient<IdeaListPage>();      // 目录 → 想法库（列表 + 转成目标）
-            builder.Services.AddTransient<QuadrantPage>();      // 想法库 → 计划行动四象限（R11）
+            // R25：这两页改单例 —— 以前每次点进去都 new 一个页面，XAML / 筛选 chip / 拖放手势
+            // 全部重建，进来要顿一两秒。单例让页面常驻，第二次起只刷数据不重建控件。
+            // 安全前提：同一时间导航栈里这两页各只有一个实例（想法库 ↔ 四象限来回切）。
+            builder.Services.AddSingleton<IdeaListPage>();      // 目录 → 想法库（列表 + 转成目标）
+            builder.Services.AddSingleton<QuadrantPage>();      // 想法库 → 计划行动四象限（R11）
             builder.Services.AddTransient<BeliefGamePage>();    // 想法行 → 信念拼词（R8；拼对计数 R8.2 起同步）
             builder.Services.AddTransient<ProblemListPage>();   // 目录 → 问题卡（R7.1）
             builder.Services.AddTransient<ProblemEditPage>();   // 问题卡列表/AI 建议立卡 → 建卡/编辑
