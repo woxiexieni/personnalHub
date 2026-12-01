@@ -141,6 +141,66 @@
 		<!-- proto 生成配置：与服务端保持完全一致（单文件、不设 OutputDir）。 -->
 		<Protobuf Include="..\protos\personalHub.proto" GrpcServices="Client" Link="protos\personalHub.proto" />
 	</ItemGroup>
+
+	<!--
+	  ===== 多语言资源：common.Resource\Resource.resx =====
+
+	  resx 只改数据，C# 类**自动生成**，不用手写任何属性。
+	  生成交给 MSBuild（Generator=MSBuild:Compile），输出到**源码目录**：
+	      common.Resource\Resource.Designer.cs
+	  输出位置是关键：
+
+	    · 输出到 obj：IDE 的 IntelliSense 不读中间目录，打开就满屏红
+	      （CS0234 / CS0103），得先编译一次才"突然出现"。
+	    · 输出到源码目录：它就是一个普通 .cs，在项目里；SDK 默认通配 `**/*.cs`
+	      会收它，IntelliSense 也认它。换机器、新克隆、清了 obj，
+	      下一次构建会重新生成，不需要谁手动"运行自定义工具"。
+
+	  为什么不用 VS 的 resx 自定义工具（ResXFileCodeGenerator）：
+	  那是 devenv.exe 的功能，dotnet build 不跑 —— 于是出现"VS 编得过、命令行编不过"。
+	  现在 Generator 写成 MSBuild:Compile，VS 把生成交给构建，两边走同一套。
+
+	  用法：resx 里加一行（名称 + 值）→ 保存 → 编译（F6 或 dotnet build）
+	  → Resource.Designer.cs 自动多一个属性，不用碰 C#。
+	  命名空间 / 类名必须和 languageResource.cs 里的 `Resource.Resource.Time` 对得上；
+	  资源清单名 PersonalHub.Client.common.Resource.Resource 由 resx 路径决定，
+	  类和清单名一致，ResourceManager 才取得到值。
+	-->
+	<ItemGroup>
+		<EmbeddedResource Update="common.Resource\Resource.resx">
+			<Generator>MSBuild:Compile</Generator>
+			<!--
+			  文件名**必须避开** Resource.Designer.cs：
+			  Xamarin.Android 的 _RemoveLegacyDesigner 目标会把所有叫这个名的
+			  Compile 项从编译里移除（只比文件名、不比目录，== 还忽略大小写），
+			  因为 Android 自己有一个同名的资源类产物。
+			  叫 Resource.Generated.cs 就绕开了这个坑。
+			-->
+			<StronglyTypedFileName>common.Resource\Resource.Generated.cs</StronglyTypedFileName>
+			<StronglyTypedLanguage>CSharp</StronglyTypedLanguage>
+			<StronglyTypedNamespace>PersonalHub.Client.common.Resource</StronglyTypedNamespace>
+			<StronglyTypedClassName>Resource</StronglyTypedClassName>
+		</EmbeddedResource>
+
+		<!--
+		  注意：文件已经存在时，默认通配 `**/*.cs` 会把它收进 @(Compile)；
+		  改了 resx 之后 GenerateResource 真正执行，又会把它作为任务输出再加一次
+		  → 同一文件两份 → warning CS2002。下面这个 target 在编译前把重复的那份去掉。
+		  只在"恰好两份"时动手，其他情况不碰，避免影响别的编译项。
+		  不能简单用常驻的 <Compile Remove> 解决：任务被增量跳过时它什么都不输出，
+		  那时 Remove 会让文件彻底缺席编译 → CS0234（这个坑已经踩过一次）。
+		-->
+	</ItemGroup>
+
+	<Target Name="PH_DedupeResourceGenerated" BeforeTargets="CoreCompile">
+		<ItemGroup>
+			<_PhResGen Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'Resource.Generated.cs'" />
+		</ItemGroup>
+		<ItemGroup Condition="'@(_PhResGen->Count())' == '2'">
+			<Compile Remove="@(_PhResGen)" />
+			<Compile Include="@(_PhResGen->Distinct())" />
+		</ItemGroup>
+	</Target>
 	<ItemGroup>
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
 		<PackageReference Include="Google.Protobuf" Version="3.36.2" />

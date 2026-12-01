@@ -1031,7 +1031,7 @@ namespace PersonalHub.Client
 
         /// <summary>
         /// 从正文里切出命中窗口：总长 ≤ 90 字，第一个命中前面留 24 字上下文。
-        /// 返回的 <paramref name="skip"/> 是片段起点在原文里的下标（带前导「…」时再减 1），
+        /// 返回的 Skip 是片段起点在原文里的下标（带前导「…」时再减 1），
         /// 用来把命中区间换算到片段坐标。
         /// </summary>
         private static (string Text, int Skip) BuildSnippet(
