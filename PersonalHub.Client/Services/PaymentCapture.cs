@@ -33,6 +33,14 @@ namespace PersonalHub.Client.Services
         /// <summary>探针表：钱包通知原文，只留最近 40 条（排查"到底有没有通知"用）。</summary>
         private static LocalRecordStore<LocalWalletProbe>? _probeStore;
 
+        /// <summary>
+        /// 最近一条「钱包包名」通知到达时间（Unix ms，进程内内存，不落库）。
+        /// R28：探针表过滤掉聊天消息后，不能再拿 probes[0] 当 R26 假开检测的心跳 ——
+        /// 否则用户一整天没有支付通知就会被误判成"服务断开"。这里只记时间、不记内容。
+        /// </summary>
+        private static long _lastWalletAt;
+        public static long LastWalletNotificationAt => System.Threading.Interlocked.Read(ref _lastWalletAt);
+
         public static void Initialize(
             LocalRecordStore<LocalPendingPay> store,
             LocalRecordStore<LocalWalletProbe>? probeStore = null)
@@ -73,9 +81,12 @@ namespace PersonalHub.Client.Services
         /// Android 监听服务的主入口。所有通知都进这里，第一道闸就把
         /// 非支付通知丢掉（包名对不上 → 直接返回）。
         ///
-        /// 包名对上的（支付宝 / 微信）**一律先记一条探针**，不管认没认出来：
+        /// 包名对上的、且**像支付通知**的记一条探针（认不认出来都记）：
         /// 有些支付路径根本不发通知，有些只发标题不发正文 —— 没有探针，
         /// 「没抓到」和「没通知」在 app 里长得一模一样，没法判断是谁的问题。
+        ///
+        /// R28 起聊天消息不再进探针表：以前只按包名记，微信群里一句闲话也
+        /// 占一个槽位，40 条很快被刷满，还跟真漏认一起染红，制造假警报。
         ///
         /// 这个方法绝不能抛异常 —— 监听服务里抛了，系统可能解绑服务，
         /// 自动记账就整个静默失效了。
@@ -86,6 +97,10 @@ namespace PersonalHub.Client.Services
             {
                 bool wallet = packageName == AlipayPkg || packageName == WechatPkg;
                 if (!wallet) return;
+
+                // 聊天消息也更新心跳：它证明监听服务活着，只是不该进探针表
+                System.Threading.Interlocked.Exchange(
+                    ref _lastWalletAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 
                 _ = RecordAsync(packageName, title ?? string.Empty, text ?? string.Empty);
             }
@@ -102,7 +117,8 @@ namespace PersonalHub.Client.Services
 
             try { candidate = Parse(packageName, title, text); } catch { }
 
-            await SaveProbeAsync(packageName, title, text, candidate is not null).ConfigureAwait(false);
+            if (ShouldProbe(title, text, candidate))
+                await SaveProbeAsync(packageName, title, text, candidate is not null).ConfigureAwait(false);
 
             if (candidate is not null) await SaveAsync(candidate).ConfigureAwait(false);
         }
@@ -128,6 +144,23 @@ namespace PersonalHub.Client.Services
             string full = $"{title} {text}";
 
             if (string.IsNullOrWhiteSpace(full)) return null;
+
+            // R28：人工点过「认这条」的文案先走本地规则。内置关键词清单是
+            // 静态的，支付宝换一种说法就得改代码重新打包；规则从原文现学，
+            // 骨架挖掉数字后金额变了也能认。规则全停用时这里自然落回内置清单。
+            string learnedSource = packageName == AlipayPkg ? "alipay"
+                                 : packageName == WechatPkg ? "wechat" : string.Empty;
+            if (learnedSource.Length > 0 && PaymentRules.TryMatch(
+                    learnedSource, title, text, out double ruleAmount, out int ruleDirection, out _))
+            {
+                return new PaymentCandidate
+                {
+                    Amount = ruleAmount,
+                    Direction = ruleDirection,
+                    Source = learnedSource,
+                    RawText = FullRaw(title, text),
+                };
+            }
 
             string source;
             if (packageName == AlipayPkg && (full.Contains("支付宝", StringComparison.Ordinal)
@@ -155,7 +188,7 @@ namespace PersonalHub.Client.Services
                 Amount = amount,
                 Direction = ParseDirection(full),
                 Source = source,
-                RawText = text,
+                RawText = FullRaw(title, text),   // R21 硬伤：金额有时只写在标题里，排查卡不能只看到正文
             };
         }
 
@@ -191,6 +224,63 @@ namespace PersonalHub.Client.Services
         // ============================================================
         // 落库（去重 + 过期清理）
         // ============================================================
+
+        /// <summary>
+        /// R28「认这条」：人工确认后补一条待确认流水，并从原文学一条本地规则。
+        /// 故意不走 SaveAsync 的 2 分钟同额去重 —— 人亲手认的必须立刻看得见，
+        /// 被去重吞掉会让人以为按钮坏了。
+        /// </summary>
+        public static async Task<bool> AdmitAsync(string packageName, string title, string text,
+            double amount, int direction, int amountIndex)
+        {
+            var store = _store;
+            if (store is null || amount <= 0 || amount > 100_000) return false;
+
+            string source = packageName == AlipayPkg ? "alipay"
+                          : packageName == WechatPkg ? "wechat" : string.Empty;
+            if (source.Length == 0) return false;
+
+            try
+            {
+                await store.EnsureReadyAsync().ConfigureAwait(false);
+                await store.InsertAsync(new LocalPendingPay
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Amount = amount,
+                    Direction = direction,
+                    Source = source,
+                    RawText = FullRaw(title, text),
+                    NotifiedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                    Status = 0,
+                }).ConfigureAwait(false);
+
+                PaymentRules.Learn(source, title, text, amountIndex, direction);
+                CandidateCaptured?.Invoke();
+                return true;
+            }
+            catch
+            {
+                // 同 HandleNotification：解析/落库绝不能把监听服务带崩
+                return false;
+            }
+        }
+
+        /// <summary>只有「像支付」的通知才进探针表：带金额，或带支付类词。</summary>
+        private static bool ShouldProbe(string title, string text, PaymentCandidate? candidate)
+        {
+            if (candidate is not null) return true;
+
+            string full = $"{title} {text}";
+            if (PaymentRules.ExtractAmounts(full).Count > 0) return true;
+            return ContainsAny(full, ProbeKeys);
+        }
+
+        private static readonly string[] ProbeKeys =
+            { "支付", "付款", "收款", "转账", "消费", "到账", "退款", "账单", "已付", "扣款",
+              "支出", "收入", "交易", "进账", "入账" };
+
+        private static string FullRaw(string title, string text)
+            => $"{title ?? string.Empty} {text ?? string.Empty}".Trim();
 
         private static async Task SaveAsync(PaymentCandidate c)
         {

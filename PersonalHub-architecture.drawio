@@ -392,7 +392,7 @@
     </mxGraphModel>
   </diagram>
   <diagram id="gpQtt0ypD3Qi33LPEvKT" name="时间线切割">
-    <mxGraphModel dx="1406" dy="814" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+    <mxGraphModel dx="1172" dy="678" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -402,6 +402,17 @@
           </mxGeometry>
         </mxCell>
         <mxCell id="CKutzSB2enSZg7MJLWzt-2" parent="CKutzSB2enSZg7MJLWzt-1" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;color: rgb(224, 224, 224); font-family: system-ui, -apple-system, BlinkMacSystemFont, &amp;quot;Segoe UI&amp;quot;, Roboto, sans-serif; white-space: nowrap; background-color: rgb(31, 31, 31);&quot;&gt;亮屏 / 灭屏 / 解锁 / 网络 / App / 运动 / Wi-Fi / 定位　—　番茄钟运行时全停&lt;/span&gt;" vertex="1">
+          <mxGeometry height="45" width="600" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="w2cPvsdes2r37O-mLo0C-2" parent="1" style="whiteSpace=wrap;html=1;aspect=fixed;" value="&lt;span style=&quot;color: rgba(255, 255, 255, 0.9); font-family: -apple-system, BlinkMacSystemFont, sans-serif; font-size: 14px; text-align: start; background-color: rgb(24, 27, 32);&quot;&gt;加速度这个不需要，(加速度也可以用来判断运动呀，我一般都是出门锻炼的）至于wifi家，你晚上在哪睡觉连的那个网不就是家还有长时间睡觉的那个（这个还是保留吧，就是要完美利用wifi这个东西，家wifi,公司wifi,作为时间片划分的标志这个名称记得可以划分哦。而且不值家，公司，比如说以后我去运动，也可以搞个运动点的wifi呀）？定位这个我看现在时间片划分也没见的有分得出通勤呀。但通勤肯定是先是断wifi,然后定位大幅移到，然后连上公司网，这不就是通勤的时间片划分方式？既然想不到那种全部类型的分类模板，那就从过程入手。（我咋突然发现有个短视频这个东西，他不就是娱乐？）单独搞个短视频有什么意义？切片时间阈值这个我可以设置。&lt;/span&gt;" vertex="1">
+          <mxGeometry height="380" width="380" x="140" y="340" as="geometry" />
+        </mxCell>
+        <mxCell id="w2cPvsdes2r37O-mLo0C-4" parent="1" style="swimlane;swimlaneCorners=1;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="时间片划分的新思路" vertex="1">
+          <mxGeometry height="75" width="600" x="114" y="190" as="geometry">
+            <mxRectangle height="30" width="120" x="300" y="290" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="w2cPvsdes2r37O-mLo0C-5" parent="w2cPvsdes2r37O-mLo0C-4" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="利用多个信号的组合判断。（过程流）就是一连串的信号匹配合适后进行归类" vertex="1">
           <mxGeometry height="45" width="600" y="30" as="geometry" />
         </mxCell>
       </root>

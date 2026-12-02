@@ -1,4 +1,4 @@
-using Microsoft.Maui.Layouts;
+﻿using Microsoft.Maui.Layouts;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 
@@ -39,6 +39,9 @@ namespace PersonalHub.Client
         // ---- 归目标的手动选择：段 Id → (GoalId, StepId) ----
         // 键不存在 = 走自动映射；("", "") = 明确不归；(goalId, stepId) = 手动指定。
         private readonly Dictionary<string, (string GoalId, string StepId)> _goalPicks = new();
+
+        /// <summary>R27：上次由"选小项"自动填进备注的文字，用于判断能不能覆盖（不冲掉用户手写的）。</summary>
+        private string _lastAutoNote = string.Empty;
 
         // ---- 当页缓存的目标/小项（LoadAsync 一次，卡片共享） ----
         private List<LocalGoal> _activeGoals = new();
@@ -188,6 +191,19 @@ namespace PersonalHub.Client
                 stack.Children.Add(mergeRow);
             }
 
+            // ---- R27：对半劈 —— 一段混了多种活动时拆成两段，各自独立改标签/备注 ----
+            var split = new Label
+            {
+                Text = "✂ 拆成两段",
+                FontSize = 12,
+            };
+            split.SetAppThemeColor(Label.TextColorProperty,
+                Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
+            var splitTap = new TapGestureRecognizer();
+            splitTap.Tapped += async (_, _) => await SplitSegmentAsync(seg);
+            split.GestureRecognizers.Add(splitTap);
+            stack.Children.Add(split);
+
             // ---- 折叠备注（R14.5）：点开才出现输入框，不写直接「记入」不受影响 ----
             var noteEditor = new Editor
             {
@@ -235,7 +251,7 @@ namespace PersonalHub.Client
                 }
                 else
                 {
-                    BuildGoalPicker(seg, goalPanel);
+                    BuildGoalPicker(seg, goalPanel, noteEditor);
                     goalPanel.IsVisible = true;
                 }
                 goalToggle.Text = GoalToggleText(seg);
@@ -433,7 +449,7 @@ namespace PersonalHub.Client
         }
 
         /// <summary>归目标折叠区：自动 / 不归 / 各目标，选中目标后再挑小项。选完重建一次以刷新选中态。</summary>
-        private void BuildGoalPicker(LocalPendingSegment seg, VerticalStackLayout panel)
+        private void BuildGoalPicker(LocalPendingSegment seg, VerticalStackLayout panel, Editor noteEditor)
         {
             panel.Children.Clear();
 
@@ -449,13 +465,13 @@ namespace PersonalHub.Client
             flex.Children.Add(GoalChip("自动", !manual, () =>
             {
                 _goalPicks.Remove(seg.Id);
-                BuildGoalPicker(seg, panel);
+                BuildGoalPicker(seg, panel, noteEditor);
             }));
 
             flex.Children.Add(GoalChip("不归目标", manual && pick.GoalId.Length == 0, () =>
             {
                 _goalPicks[seg.Id] = ("", "");
-                BuildGoalPicker(seg, panel);
+                BuildGoalPicker(seg, panel, noteEditor);
             }));
 
             foreach (var goal in _activeGoals)
@@ -464,7 +480,7 @@ namespace PersonalHub.Client
                 flex.Children.Add(GoalChip(goal.Title, manual && pick.GoalId == goalId, () =>
                 {
                     _goalPicks[seg.Id] = (goalId, string.Empty);
-                    BuildGoalPicker(seg, panel);
+                    BuildGoalPicker(seg, panel, noteEditor);
                 }));
             }
 
@@ -487,7 +503,15 @@ namespace PersonalHub.Client
                     stepFlex.Children.Add(GoalChip(step.Title, pick.StepId == stepId, () =>
                     {
                         _goalPicks[seg.Id] = (goalId, stepId);
-                        BuildGoalPicker(seg, panel);
+                        // R27：选小项 → 备注自动填小项名（用户还能手动改）。
+                        // 只在备注空着、或还是上次自动填的旧小项名时覆盖，不冲掉用户自己写的内容。
+                        if (string.IsNullOrWhiteSpace(noteEditor.Text)
+                            || noteEditor.Text == _lastAutoNote)
+                        {
+                            noteEditor.Text = step.Title;
+                            _lastAutoNote = step.Title;
+                        }
+                        BuildGoalPicker(seg, panel, noteEditor);
                     }));
                 }
                 panel.Children.Add(stepFlex);
@@ -549,6 +573,50 @@ namespace PersonalHub.Client
         /// 有被并段时：时长 = 各段相加，起止锚在目标卡（拖到谁上听谁的），
         /// 被并段物理删除（其信息已并入这一块）。
         /// </summary>
+        /// <summary>
+        /// R27 对半劈：把一段从时间中点拆成两段待确认段。
+        /// 前半段沿用原记录（保留它已有的标签/归目标选择），后半段新建一条、继承证据但清空标签。
+        /// 只动 pending_segments，不碰已入库的 blocks —— 随时可拆、拆错了还能拖回去合并。
+        /// </summary>
+        private async Task SplitSegmentAsync(LocalPendingSegment seg)
+        {
+            try
+            {
+                long total = seg.EndedAt - seg.StartedAt;
+                if (total < 2 * 60_000L)   // 不足 2 分钟没得劈
+                {
+                    await DisplayAlert("没法拆", "这段不到 2 分钟，太短了拆不动。", "好");
+                    return;
+                }
+
+                long mid = seg.StartedAt + total / 2;
+                var second = new LocalPendingSegment
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    StartedAt = mid,
+                    EndedAt = seg.EndedAt,
+                    PieceCode = string.Empty,        // 后半段重新猜/重新挑，不继承前半段的标签
+                    SourceApp = seg.SourceApp,
+                    Motion = seg.Motion,
+                    Wifi = seg.Wifi,
+                    BoundarySignal = "split",
+                    Status = 0,
+                    CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                };
+
+                // 先把后半段插进去，再把前半段的结束时刻收到中点
+                await _pending.InsertAsync(second);
+                seg.EndedAt = mid;
+                await _pending.UpdateAsync(seg);
+
+                await LoadAsync();
+            }
+            catch (Exception ex)
+            {
+                await DisplayAlert("拆分失败", ex.Message, "好");
+            }
+        }
+
         private async Task ApplySegmentAsync(LocalPendingSegment seg, string pieceCode, bool confirmed,
             string note = "")
         {

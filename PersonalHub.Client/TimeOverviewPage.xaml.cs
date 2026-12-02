@@ -1051,6 +1051,21 @@ namespace PersonalHub.Client
             nameL.SetAppThemeColor(Label.TextColorProperty, textL, textD);
             textCol.Children.Add(nameL);
 
+            // R27：有备注就在块上直接显示一行 — 点开才知道干了啥太累。
+            // 一行截断；空间够（>=46px）连时间带备注都放，否则只放备注（比时间有用）。
+            if (!string.IsNullOrWhiteSpace(b.Note))
+            {
+                var noteL = new Label
+                {
+                    Text = b.Note,
+                    FontSize = 9,
+                    LineBreakMode = LineBreakMode.TailTruncation,
+                    MaxLines = 1,
+                };
+                noteL.SetAppThemeColor(Label.TextColorProperty, textL, textD);
+                textCol.Children.Add(noteL);
+            }
+
             if (hPx >= 46)
             {
                 var timeL = new Label { Text = $"{FormatHm(s)}–{FormatHm(e)}", FontSize = 9 };
@@ -1203,6 +1218,20 @@ namespace PersonalHub.Client
                 var cardCol = new VerticalStackLayout { Spacing = 1, Padding = new Thickness(8, 5) };
                 cardCol.Children.Add(cardName);
                 cardCol.Children.Add(cardSub);
+
+                // R27：备注直接显示一行 — 列表才是回答"这块时间在干嘛"的地方
+                if (!string.IsNullOrWhiteSpace(b.Note))
+                {
+                    var noteL = new Label
+                    {
+                        Text = b.Note,
+                        FontSize = 10,
+                        LineBreakMode = LineBreakMode.TailTruncation,
+                        MaxLines = 1,
+                    };
+                    noteL.SetAppThemeColor(Label.TextColorProperty, textL, textD);
+                    cardCol.Children.Add(noteL);
+                }
 
                 var card = new Border
                 {

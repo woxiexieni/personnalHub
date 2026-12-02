@@ -66,6 +66,15 @@ namespace PersonalHub.Client.Services
         /// <summary>当前开着的段（null = 没有段开着）。</summary>
         private static (long Start, string FirstSignal)? _current;
 
+        /// <summary>
+        /// R27 待判状态：熄屏 + 家 Wi-Fi 时暂不收口，先记下来等判定。
+        /// 满一个"睡觉阈值"还没被打断 → 定成整块睡觉；中途解锁/大运动/换网 → 打断按普通段收口。
+        /// 这样半夜翻身亮个屏不会把睡眠切成好几段。
+        /// </summary>
+        private static (long Start, string Wifi)? _idlePending;
+        private static System.Threading.Timer? _idleTimer;
+        private static long _idleTimerGen;   // 代次：旧 timer 回调到了也作废，防竞态
+
         // ---- 调参区（v0.5 全部集中在这里）----
         private const int MaxSignals = 900;                 // 缓冲上限：运动信号 1/分钟也能撑 15 小时
         private const int MinSegmentMinutes = 5;            // 短段丢弃阈值，v0 是 3，切太碎的用户反馈后提到 5
@@ -98,6 +107,10 @@ namespace PersonalHub.Client.Services
                 long pendingEnd = -1;   // >=0 表示锁内决定要收口一个段
                 long pendingStart = 0;
                 string pendingSignal = string.Empty;
+                // R27 待判打断：锁内判定、锁外收口，这几个标记要声明在锁外
+                bool breakIdle = false;
+                string breakReason = string.Empty;
+                long idlePendingStart = 0;
 
                 lock (_lock)
                 {
@@ -121,6 +134,39 @@ namespace PersonalHub.Client.Services
                     if (_signals.Count > MaxSignals)
                     {
                         _signals.RemoveRange(0, _signals.Count - MaxSignals);
+                    }
+
+                    // 2.5) R27：待判打断检测 —— 这些信号出现说明人醒了/动了，不是睡觉。
+                    // 必须在锁内判断 _idlePending（它归锁保护），但 CloseSegmentAsync 不能持锁调，
+                    // 所以先记一个"要打断"的标记，锁外再执行。
+                    if (TimelineSettings.UseNewRules && _idlePending is not null)
+                    {
+                        if (type == SigUnlock || type == SigScreenOn || type == SigApp)
+                        {
+                            breakIdle = true; breakReason = type;
+                        }
+                        else if (type == SigMotion && payload == "big")
+                        {
+                            breakIdle = true; breakReason = "motion";
+                        }
+                        else if (type == SigLocation && payload == "moved")
+                        {
+                            breakIdle = true; breakReason = "location";
+                        }
+                        else if (type == SigWifi && !string.IsNullOrEmpty(payload)
+                                 && !string.Equals(payload, _idlePending.Value.Wifi, StringComparison.Ordinal))
+                        {
+                            breakIdle = true; breakReason = "wifi";
+                        }
+                    }
+                    if (breakIdle)
+                    {
+                        // 锁内清待判，但先把起点留下给锁外收口用；清完状态机不再走，避免瞬间开新段。
+                        idlePendingStart = _idlePending!.Value.Start;
+                        _idlePending = null;
+                        ++_idleTimerGen;
+                        _idleTimer?.Dispose();
+                        _idleTimer = null;
                     }
 
                     // 3) 状态机：决定是否收口 / 开新段（特征信号不参与，见 switch 尾注）
@@ -182,8 +228,28 @@ namespace PersonalHub.Client.Services
                     }
                 }
 
+                // R27：待判被打断 —— 补一个普通段收口（锁外做，避免持锁调异步方法）
+                if (breakIdle)
+                {
+                    if (atMs - idlePendingStart >= TimelineSettings.MinSegmentMinutes * 60_000L)
+                        _ = CloseSegmentAsync(idlePendingStart, atMs, "idle_broken_" + breakReason);
+                    return;
+                }
+
                 if (pendingEnd >= 0)
                 {
+                    // R27：新规则下，灭屏收口若发生在"家 Wi-Fi"，不立即落段 —— 转待判，
+                    // 等满睡觉阈值再定成整块睡觉。这样半夜翻身亮屏不会把睡眠切碎。
+                    // 其它场景（公司/外出/无 Wi-Fi）照旧立即收口，行为与旧规则一致。
+                    if (TimelineSettings.UseNewRules && pendingSignal == SigScreenOff)
+                    {
+                        string wifiNow = LastWifiLocked();
+                        if (TimelineSettings.IsHome(wifiNow))
+                        {
+                            EnterIdlePending(pendingStart, wifiNow);
+                            return;
+                        }
+                    }
                     _ = CloseSegmentAsync(pendingStart, pendingEnd, pendingSignal);
                 }
             }
@@ -191,6 +257,54 @@ namespace PersonalHub.Client.Services
             {
                 // 吞掉：采集服务里抛异常可能被系统杀掉，宁可漏一段。
             }
+        }
+
+        // ============================================================
+        // R27 熄屏待判（睡觉整块判定）
+        // ============================================================
+
+        /// <summary>锁内取最后一条 Wi-Fi SSID（信号缓冲里最新的那条）。</summary>
+        private static string LastWifiLocked()
+        {
+            for (int i = _signals.Count - 1; i >= 0; i--)
+            {
+                if (_signals[i].Type == SigWifi && !string.IsNullOrEmpty(_signals[i].App))
+                    return _signals[i].App;
+            }
+            return string.Empty;
+        }
+
+        /// <summary>进入待判：记下起点，挂一个定时器到"睡觉阈值"后定段。</summary>
+        private static void EnterIdlePending(long start, string wifi)
+        {
+            lock (_lock)
+            {
+                _idlePending = (start, wifi);
+                long gen = ++_idleTimerGen;
+                int delayMs = (int)Math.Max(1, TimelineSettings.SleepMinutes) * 60_000;
+
+                _idleTimer?.Dispose();
+                _idleTimer = new System.Threading.Timer(_ =>
+                {
+                    try { ResolveIdlePending(gen); } catch { }
+                }, null, delayMs, System.Threading.Timeout.Infinite);
+            }
+        }
+
+        /// <summary>定时器到点：待判还在 = 一直没被打断 = 睡觉，定成整块。</summary>
+        private static void ResolveIdlePending(long gen)
+        {
+            (long Start, string Wifi)? pending;
+            lock (_lock)
+            {
+                if (_idlePending is null || gen != _idleTimerGen) return;
+                pending = _idlePending;
+                _idlePending = null;
+                _idleTimer = null;
+            }
+            long end = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            if (end - pending!.Value.Start >= TimelineSettings.MinSegmentMinutes * 60_000L)
+                _ = CloseSegmentAsync(pending.Value.Start, end, "sleep_idle");
         }
 
         // ============================================================
@@ -209,6 +323,16 @@ namespace PersonalHub.Client.Services
                     closedStart = c.Start;
                     closedEnd = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     _current = null;
+                }
+                // R27：清掉待判睡觉 —— 番茄钟要开始了，这段不能再判成睡觉
+                if (_idlePending is not null)
+                {
+                    if (closedStart < 0) closedStart = _idlePending.Value.Start;
+                    closedEnd = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                    _idlePending = null;
+                    ++_idleTimerGen;
+                    _idleTimer?.Dispose();
+                    _idleTimer = null;
                 }
                 Paused = true;
             }
@@ -233,8 +357,9 @@ namespace PersonalHub.Client.Services
 
             try
             {
+                int minSeg = TimelineSettings.MinSegmentMinutes;
                 int minutes = (int)((end - start) / 60_000);
-                if (minutes < MinSegmentMinutes) return;   // 太碎的段不值得一条记录
+                if (minutes < minSeg) return;   // 太碎的段不值得一条记录
 
                 // ---- 特征提取（锁内一次读完缓冲）----
                 string app, motion, wifi;
@@ -264,7 +389,7 @@ namespace PersonalHub.Client.Services
                     // 才是真正开始用的证据 —— 起点（只对灭屏收口的段做，超时强切不回溯）。
                     if (boundarySignal == SigScreenOff)
                     {
-                        long backtrackDeadline = end - MinSegmentMinutes * 60_000L;
+                        long backtrackDeadline = end - minSeg * 60_000L;
                         var evidence = _signals
                             .Where(s => (s.Type == SigUnlock || s.Type == SigApp)
                                         && s.At > start && s.At <= backtrackDeadline)
@@ -278,14 +403,22 @@ namespace PersonalHub.Client.Services
                 {
                     start = firstActivity;
                     minutes = (int)((end - start) / 60_000);
-                    if (minutes < MinSegmentMinutes) return;   // 回溯后不足最短段，丢
+                    if (minutes < minSeg) return;   // 回溯后不足最短段，丢
                 }
 
-                // ---- 候选标签（v0.5 四级）----
-                string piece = PieceForApp(app);
-                if (string.IsNullOrEmpty(piece))
+                // ---- 候选标签 ----
+                string piece;
+                if (TimelineSettings.UseNewRules)
                 {
-                    piece = await PieceByPriorAsync(store, start, end, wifi, motion).ConfigureAwait(false);
+                    // R27 新规则：信号组合直接判大块，不再走 app 映射四级猜。
+                    piece = PieceBySignals(start, end, boundarySignal, wifi, motion, app);
+                }
+                else
+                {
+                    // 旧规则：app 映射 → 先验 → 通勤兜底（回退开关）
+                    piece = PieceForApp(app);
+                    if (string.IsNullOrEmpty(piece))
+                        piece = await PieceByPriorAsync(store, start, end, wifi, motion).ConfigureAwait(false);
                 }
 
                 // ---- 相邻合并：同候选标签 + 间隔 ≤ MergeGapMinutes → 扩老段而不是开新段 ----
@@ -294,14 +427,16 @@ namespace PersonalHub.Client.Services
 
                 if (!string.IsNullOrEmpty(piece))
                 {
+                    int mergeGap = TimelineSettings.MergeGapMinutes;
                     var recent = await store
-                        .GetByRangeAsync(end - (MergeGapMinutes + MaxSegmentMinutes) * 60_000L, end)
+                        .GetByRangeAsync(end - (mergeGap + MaxSegmentMinutes) * 60_000L, end)
                         .ConfigureAwait(false);
 
                     var prior = recent
                         .Where(s => s.Status == 0
                                     && s.PieceCode == piece
-                                    && start - s.EndedAt is >= 0 and <= MergeGapMinutes * 60_000L)
+                                    && start - s.EndedAt >= 0
+                                    && start - s.EndedAt <= mergeGap * 60_000L)
                         .OrderByDescending(s => s.EndedAt)
                         .FirstOrDefault();
 
@@ -343,6 +478,45 @@ namespace PersonalHub.Client.Services
             {
                 // 吞掉，理由同上。
             }
+        }
+
+        /// <summary>
+        /// R27 新规则：用信号组合直接判大块，不走 app 映射四级猜。
+        ///
+        /// 优先级：
+        ///   1. 睡觉 —— 待判定时器定段（boundarySignal=sleep_idle），或段内家 Wi-Fi + 静止 + 够长
+        ///   2. 通勤 —— 段内经历"断网 + 大幅移动"（过程判定，收口时连没连已知网都算）
+        ///   3. 娱乐 —— app 映射命中的娱乐类（app 是娱乐的**证据**，不再是唯一依据）
+        ///   4. 折腾 —— 排除法：其余够长的段（你在电脑前搞东西，手机静止落灰）
+        /// </summary>
+        private static string PieceBySignals(long start, long end, string boundary,
+            string wifi, string motion, string app)
+        {
+            int minutes = (int)((end - start) / 60_000);
+
+            // 1) 睡觉：待判定时器定下来的，或家 Wi-Fi + 静止 + 够长
+            if (boundary == "sleep_idle") return "sleep";
+            if (TimelineSettings.IsHome(wifi) && motion == "still"
+                && minutes >= TimelineSettings.SleepMinutes) return "sleep";
+
+            // 2) 通勤：过程判定 —— 段内有定位 moved 或大幅移动信号
+            bool moved = false;
+            lock (_lock)
+            {
+                moved = _signals.Any(s => s.At >= start && s.At <= end
+                    && ((s.Type == SigLocation && s.App == "moved")
+                        || (s.Type == SigMotion && s.App == "big")));
+            }
+            if (moved && minutes >= TimelineSettings.MinSegmentMinutes) return "commute";
+
+            // 3) 娱乐：app 映射里明确是娱乐的才算（短视频/游戏/音乐/视频 = 娱乐）
+            string byApp = PieceForApp(app);
+            if (byApp == "entertain") return "entertain";
+
+            // 4) 其余够长的段 → 折腾（排除法）
+            if (minutes >= TimelineSettings.MinSegmentMinutes) return "code";
+
+            return string.Empty;
         }
 
         /// <summary>

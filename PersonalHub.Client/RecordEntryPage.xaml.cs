@@ -187,8 +187,12 @@ namespace PersonalHub.Client
         ///
         /// 它回答的是"到底卡在哪一步"，而不是再给一个要处理的列表：
         ///   空列表  → 通知根本没来（碰一碰这类支付本来就可能不发通知，谁也抓不到）
-        ///   没认出来 → 通知来了但文本格式变了，把原文贴给开发者就能改解析
+        ///   没认出来 → 通知来了但文案没见过，点「认这条」当场教一次，下次自动认
         ///   已识别但还没确认 → 上面那张卡应该已经出现了，这里只是兜底
+        ///
+        /// R28：探针表里只剩「疑似支付」的通知（PaymentCapture.ShouldProbe 已把
+        /// 聊天消息挡在外面），所以红色「没认出来」是真的漏认，不再是假警报。
+        /// 标题也一起显示 —— 以前标题/正文二选一，金额只写在标题时完全看不出来。
         /// </summary>
         private View BuildProbeCard(List<LocalWalletProbe> probes)
         {
@@ -210,8 +214,12 @@ namespace PersonalHub.Client
             // 还没到时会短暂为 false —— 直接报"未连接"会误伤。所以只在
             // "有探针但最新一条已经很旧"（说明确实有一阵子没收到通知）时才给警告；
             // 重绑按钮则常驻（低调样式），任何时候点了都只是幂等请求，无害。
-            bool stale = probes.Count > 0
-                && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - probes[0].NotifiedAt > 6 * 3_600_000L;
+            // R28：心跳改用「任意钱包通知到达时间」而不是探针表最新一条 ——
+            // 探针表现在只留疑似支付，聊天消息不再刷新它，拿它判断开会误报。
+            // 进程刚启动还没收到任何通知时（lastAt=0）一律不报，避免冷启动误伤。
+            long lastAt = PaymentCapture.LastWalletNotificationAt;
+            bool stale = lastAt > 0
+                && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - lastAt > 6 * 3_600_000L;
             if (!PaymentListenerHelper.ServiceConnected && stale)
             {
                 stack.Children.Add(new Label
@@ -236,7 +244,8 @@ namespace PersonalHub.Client
             {
                 PaymentListenerHelper.RequestRebind();
                 await DisplayAlert("已请求重绑",
-                    "等 2~3 秒后发一条微信消息，再看这里有没有新记录。", "好");
+                    "等 2~3 秒，随便发一条微信消息；上面的红色断开提示消失，就说明连上了。"
+                    + "聊天消息不会出现在下面的通知列表里，这是正常的。", "好");
                 await RefreshPendingPanelAsync();
             };
             stack.Children.Add(rebind);
@@ -269,20 +278,85 @@ namespace PersonalHub.Client
                         : Color.FromArgb("#A32D2D"),
                 });
 
-                if (!string.IsNullOrWhiteSpace(p.Text) || !string.IsNullOrWhiteSpace(p.Title))
+                string raw = string.IsNullOrWhiteSpace(p.Title)
+                    ? p.Text
+                    : string.IsNullOrWhiteSpace(p.Text) ? p.Title : $"{p.Title}｜{p.Text}";
+                if (!string.IsNullOrWhiteSpace(raw))
                 {
                     stack.Children.Add(new Label
                     {
-                        Text = string.IsNullOrWhiteSpace(p.Text) ? p.Title : p.Text,
+                        Text = raw,
                         FontSize = 10,
                         MaxLines = 2,
                         LineBreakMode = LineBreakMode.TailTruncation,
                         TextColor = Color.FromArgb("#9A9891"),
                     });
                 }
+
+                if (!p.Parsed)
+                {
+                    var admit = new Button
+                    {
+                        Text = "认这条 ›",
+                        FontSize = 11,
+                        HeightRequest = 28,
+                        Padding = new Thickness(10, 0),
+                        CornerRadius = 8,
+                        BackgroundColor = Color.FromArgb("#F1EFE8"),
+                        TextColor = Color.FromArgb("#5F5E5A"),
+                        HorizontalOptions = LayoutOptions.Start,
+                        Margin = new Thickness(0, 2, 0, 6),
+                    };
+                    var probe = p;   // 闭包捕获：不赌手势 sender / CommandParameter 的版本差异
+                    admit.Clicked += async (_, _) => await OnProbeAdmitAsync(probe);
+                    stack.Children.Add(admit);
+                }
             }
 
             return WrapProbeCard(stack);
+        }
+
+        /// <summary>
+        /// R28「认这条」：金额挖出来 → 补一条待确认流水 → 从原文学规则。
+        /// 不新造确认表单：金额/方向/分类本来就在「记一笔」预填后由本人核对。
+        /// 只有原文里出现两个以上金额时才多问一句（"领6元话费券"这种营销尾巴）。
+        /// </summary>
+        private async Task OnProbeAdmitAsync(LocalWalletProbe p)
+        {
+            string full = PaymentRules.Join(p.Title, p.Text);
+            var amounts = PaymentRules.ExtractAmounts(full);
+            if (amounts.Count == 0)
+            {
+                await DisplayAlert("这条没有金额",
+                    "规则只学带金额的通知，这笔先手记吧。", "好");
+                return;
+            }
+
+            int idx = 0;
+            if (amounts.Count > 1)
+            {
+                var choices = amounts.Select((a, i) => $"{i + 1}｜{a:F2} 元").ToArray();
+                string picked = await DisplayActionSheet(
+                    "这笔是哪个金额？", "取消", null, choices);
+                if (picked == "取消") return;
+
+                int sep = picked.IndexOf('｜');
+                if (sep <= 0 || !int.TryParse(picked.Substring(0, sep), out idx)) return;
+                idx -= 1;
+                if (idx < 0 || idx >= amounts.Count) return;
+            }
+
+            int direction = PaymentRules.GuessDirection(full);
+            bool ok = await PaymentCapture.AdmitAsync(
+                p.Package, p.Title, p.Text, amounts[idx], direction, idx);
+            if (!ok)
+            {
+                await DisplayAlert("没记上", "本地账本暂时写不进去，稍后再点一次。", "好");
+                return;
+            }
+
+            StatusLabel.Text = $"已认这条（¥{amounts[idx]:F2}），下次同种通知会自动认";
+            await RefreshPendingPanelAsync();
         }
 
         private static View WrapProbeCard(View content) => new Border

@@ -4,6 +4,10 @@
              x:Class="PersonalHub.Client.OverviewHubPage"
              Title="概览">
 
+    <ContentPage.ToolbarItems>
+        <ToolbarItem Text="⚙" Order="Primary" Priority="0" Clicked="OnSettingsClicked"/>
+    </ContentPage.ToolbarItems>
+
     <ScrollView>
         <VerticalStackLayout Padding="20,16" Spacing="14">
 

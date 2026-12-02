@@ -60,8 +60,8 @@ namespace PersonalHub.Client
                 string text = CollectText(extras, notification?.TickerText?.ToString());
 
                 // 标题和正文都没有的（只带自定义 RemoteViews）也照会一声：
-                // PaymentCapture 会记成一条"没认出来"的探针 —— 能看到"通知来了但没内容"，
-                // 比"nothing happened"好判断得多。
+                // R28 起空文本通知不会进探针表（只留疑似支付），但仍会更新
+                // PaymentCapture 的进程内心跳 —— 假开检测靠它知道"服务活着"。
                 PaymentCapture.HandleNotification(sbn.PackageName ?? string.Empty, title, text);
             }
             catch

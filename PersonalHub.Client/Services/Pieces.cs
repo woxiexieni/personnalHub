@@ -331,6 +331,17 @@ namespace PersonalHub.Client.Services
             Save();
         }
 
+        /// <summary>
+        /// 恢复所有片的显示名为默认（R27）。
+        /// 用户可能把「娱乐」改名成「短视频」之类，时间一长自己也看不懂 ——
+        /// 设置页给一个一键恢复的入口，只清自定义名，钉子/隐藏/时长记忆都不动。
+        /// </summary>
+        public void ResetAllNames()
+        {
+            _state.Names.Clear();
+            Save();
+        }
+
         public void SetHidden(string code, bool hidden)
         {
             string canon = Pieces.Canonical(code);
