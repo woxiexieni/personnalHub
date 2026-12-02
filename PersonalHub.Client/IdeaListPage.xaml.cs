@@ -64,9 +64,11 @@ namespace PersonalHub.Client
 
         private readonly LocalRecordStore<LocalIdea> _ideas;
         private readonly LocalRecordStore<LocalGoal> _goals;
+        private readonly LocalRecordStore<LocalGoalStep> _goalSteps;   // R29：想法标落实时反向完成目标侧的小项
         private readonly LocalRecordStore<LocalIdeaLink> _ideaLinks;
         private readonly RecordSyncService<LocalIdea> _ideaSync;
         private readonly RecordSyncService<LocalGoal> _goalSync;
+        private readonly RecordSyncService<LocalGoalStep> _goalStepSync;
         private readonly RecordSyncService<LocalIdeaLink> _linkSync;
         private readonly IdeaHistoryService _history;
 
@@ -153,9 +155,11 @@ namespace PersonalHub.Client
         public IdeaListPage(
             LocalRecordStore<LocalIdea> ideas,
             LocalRecordStore<LocalGoal> goals,
+            LocalRecordStore<LocalGoalStep> goalSteps,
             LocalRecordStore<LocalIdeaLink> ideaLinks,
             RecordSyncService<LocalIdea> ideaSync,
             RecordSyncService<LocalGoal> goalSync,
+            RecordSyncService<LocalGoalStep> goalStepSync,
             RecordSyncService<LocalIdeaLink> linkSync,
             IdeaHistoryService history)
         {
@@ -163,9 +167,11 @@ namespace PersonalHub.Client
 
             _ideas = ideas;
             _goals = goals;
+            _goalSteps = goalSteps;
             _ideaLinks = ideaLinks;
             _ideaSync = ideaSync;
             _goalSync = goalSync;
+            _goalStepSync = goalStepSync;
             _linkSync = linkSync;
             _history = history;
 
@@ -749,7 +755,9 @@ namespace PersonalHub.Client
 
             // 已落实单独占一行：混进上面那行灰字里，一眼扫过去根本看不见，
             // 而"这条我到底做没做成"恰恰是回头翻想法库时唯一想确认的事。
-            if (idea.Done)
+            // R29：只给「计划行动」显示 —— 事实/评价/脑补没有"落实"可言；
+            // 历史上非计划标过的数据不动（筛选还能翻出来），只是不再显示。
+            if (idea.Done && idea.Kind == IdeaKinds.Plan)
             {
                 info.Children.Add(new Label
                 {
@@ -796,90 +804,10 @@ namespace PersonalHub.Client
             // R9：关系行。有边才出现 —— 没有关联的卡不带这块，扫起来跟以前一样。
             BuildLinkRow(idea, info);
 
+            // R29：卡片上不再摆一排按钮（照目标小项的模子）—— 所有动作收进「⋯」
+            // 底部面板。拼一遍/转成目标/成果/恢复都是低频动作，摆在外面只会
+            // 让每张卡都顶着几个点不到的按钮，扫起来全是噪音。
             var actions = new VerticalStackLayout { Spacing = 6, VerticalOptions = LayoutOptions.Start };
-
-            if (idea.IsVoided)
-            {
-                // 作废的行：信念/转目标都收掉 —— 废案不该再产生新动作，只留"恢复"和"⋯"
-                var restore = new Button
-                {
-                    Text = "恢复",
-                    FontSize = 11,
-                    HeightRequest = 30,
-                    Padding = new Thickness(10, 0),
-                    CornerRadius = 8,
-                    BackgroundColor = Color.FromArgb("#F1EFE8"),
-                    TextColor = Color.FromArgb("#5F5E5A"),
-                    CommandParameter = idea.Id,
-                };
-                restore.Clicked += OnRestoreClicked;
-                actions.Children.Add(restore);
-            }
-            else
-            {
-                // 信念行只留「拼一遍」进场；「升为信念」收进了「⋯」菜单，
-                // 卡片上少一个低频按钮，扫起来更干净。
-                if (idea.IsBelief)
-                {
-                    var play = new Button
-                    {
-                        Text = idea.PracticeCount > 0 ? $"拼词 {idea.PracticeCount} 次" : "拼一遍",
-                        FontSize = 11,
-                        HeightRequest = 30,
-                        Padding = new Thickness(10, 0),
-                        CornerRadius = 8,
-                        BackgroundColor = Color.FromArgb("#FAEEDA"),
-                        TextColor = Color.FromArgb("#854F0B"),
-                        CommandParameter = idea.Id,
-                    };
-                    play.Clicked += OnPlayBeliefClicked;
-                    actions.Children.Add(play);
-                }
-
-            // 「转成目标」只属于「计划行动 → 计划」：能干的那些直接做掉就行，不需要目标；
-            // 别的事实/评价/脑补更不该有 —— 历史数据证明，从非「计划行动」转出去的目标
-            // 三次全部零投入（转的是愿望，不是能启动的事）。按钮少一个，页面上少一次犹豫。
-            bool canConvertToGoal = idea.Kind == IdeaKinds.Plan
-                && idea.PlanKind == 1
-                && string.IsNullOrEmpty(idea.GoalId);
-
-            if (canConvertToGoal)
-            {
-                var convert = new Button
-                {
-                    Text = "转成目标",
-                    FontSize = 11,
-                    HeightRequest = 30,
-                    Padding = new Thickness(10, 0),
-                    CornerRadius = 8,
-                    BackgroundColor = Color.FromArgb("#EEEDFE"),
-                    TextColor = Color.FromArgb("#534AB7"),
-                    CommandParameter = idea.Id,
-                };
-                convert.Clicked += OnConvertClicked;
-                actions.Children.Add(convert);
-            }
-            }   // else（非作废）分支结束
-
-            // R9：已落实且留了成果链接才出现 —— 「查看成果」的入口。
-            // 不落实不显示：链接是"落实"的附属信息（见 LocalIdea.ArtifactUri 注释）。
-            // 作废的也不显示：废案不产生新动作，跟卡片上收掉转目标一个口径。
-            if (idea.Done && !idea.IsVoided && !string.IsNullOrEmpty(idea.ArtifactUri))
-            {
-                var artifact = new Button
-                {
-                    Text = "📄 成果",
-                    FontSize = 11,
-                    HeightRequest = 30,
-                    Padding = new Thickness(10, 0),
-                    CornerRadius = 8,
-                    BackgroundColor = Color.FromArgb("#E8F1EA"),
-                    TextColor = Color.FromArgb("#2F6B3C"),
-                    CommandParameter = idea.Id,
-                };
-                artifact.Clicked += OnArtifactClicked;
-                actions.Children.Add(artifact);
-            }
 
             var more = new Button
             {
@@ -1254,13 +1182,11 @@ namespace PersonalHub.Client
         /// <summary>
         /// 「📄 成果」：跳到成果所在的笔记/文件。obsidian:// URI 在装了 Obsidian 的设备上
         /// 直达那篇笔记；打不开（没装 app / 路径失效）就把链接复制到剪贴板，不报错吓人。
+        /// R29 起从动作面板进（原卡片按钮已收掉）。
         /// </summary>
-        private async void OnArtifactClicked(object? sender, EventArgs e)
+        private async Task OpenArtifactAsync(LocalIdea idea)
         {
-            if (sender is not Button b || b.CommandParameter is not string id) return;
-
-            var idea = await _ideas.FindAsync(id);
-            if (idea is null || string.IsNullOrEmpty(idea.ArtifactUri)) return;
+            if (string.IsNullOrEmpty(idea.ArtifactUri)) return;
 
             bool opened = false;
             try
@@ -1507,11 +1433,11 @@ namespace PersonalHub.Client
             _ = _ideaSync.SyncAsync();          // is_belief 上服务端，换机不丢
         }
 
-        private async void OnPlayBeliefClicked(object? sender, EventArgs e)
+        /// <summary>「拼一遍」：进拼词游戏。R29 起从动作面板进（原卡片按钮已收掉）。</summary>
+        private async Task PlayBeliefAsync(LocalIdea idea)
         {
-            if (sender is not Button b || b.CommandParameter is not string id) return;
-
-            await Shell.Current.GoToAsync($"{RecordCatalog.BeliefGameRoute}?id={Uri.EscapeDataString(id)}");
+            await Shell.Current.GoToAsync(
+                $"{RecordCatalog.BeliefGameRoute}?id={Uri.EscapeDataString(idea.Id)}");
         }
 
         // ============================================================
@@ -1647,13 +1573,9 @@ namespace PersonalHub.Client
         // 转成目标
         // ============================================================
 
-        private async void OnConvertClicked(object? sender, EventArgs e)
+        /// <summary>「转成目标」（R29 起从动作面板进，不再挂卡片按钮）。</summary>
+        private async Task ConvertToGoalAsync(LocalIdea idea)
         {
-            if (sender is not Button b || b.CommandParameter is not string id) return;
-
-            var idea = await _ideas.FindAsync(id);
-            if (idea is null) return;
-
             // 「预填」而不是「自动生成」：想法是原材料，原文往往带着情绪和背景，
             // 直接当目标名会变成"我好像每次做完计划就松一口气，然后就不做了"这种没法判断做没做完的句子。
             // 先把它放进编辑框，让人自己把它改小成一句能验证的话。
@@ -1710,9 +1632,18 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
-        // 更多动作（改类型 / 删除）
+        // 更多动作（R29：「⋯」→ 底部动作面板）
         // ============================================================
 
+        /// <summary>
+        /// 「⋯」：弹底部动作面板（照目标小项面板 + SettingsSheet 的模子），不弹系统菜单。
+        ///
+        /// 动作按类型收敛（R29 用户拍板）：
+        ///   已落实 / 成果链接 / 查看成果 —— 只属于「计划行动」。事实、评价、脑补
+        ///   没有"落实"可言；历史上标过的数据还在库里（筛选能翻出来），只是不再给入口和显示。
+        ///   「↑ 信念」—— 计划行动类不出现：要做的事不是拿来信的。
+        /// 作废的行只留恢复：废案不该再产生新动作（转目标/关联/成果全收掉）。
+        /// </summary>
         private async void OnMoreClicked(object? sender, EventArgs e)
         {
             if (sender is not Button b || b.CommandParameter is not string id) return;
@@ -1720,58 +1651,71 @@ namespace PersonalHub.Client
             var idea = await _ideas.FindAsync(id);
             if (idea is null) return;
 
-            // 菜单项跟着当前状态变：已经落实的给"取消已落实"，没落实的给"标记已落实"。
-            // 用两个不同的词而不是一个开关项，是因为开关项要人先读一遍才知道现在是哪一边。
-            string doneAction = idea.Done ? "取消已落实" : "标记已落实";
-            string voidAction = idea.IsVoided ? "取消作废" : "作废";
+            bool isPlan = idea.Kind == IdeaKinds.Plan;
+            var actions = new List<Controls.IdeaActionSheet.Item>();
 
-            // 「升为信念」只在没升、也没作废时出现 —— 废案不该再产生新动作。
-            var options = new List<string> { doneAction, voidAction };
-            if (!idea.IsBelief && !idea.IsVoided) options.Add("↑ 信念");
-            if (!idea.IsVoided)
+            if (idea.IsVoided)
             {
-                options.Add("关联到…");
-                options.Add(string.IsNullOrEmpty(idea.ArtifactUri) ? "留成果链接" : "改成果链接");
+                actions.Add(new Controls.IdeaActionSheet.Item("恢复",
+                    () => ToggleVoidAsync(idea), bg: "#F1EFE8", fg: "#5F5E5A"));
             }
-            options.Add("改类型");
-            options.Add("删除");
-
-            string pick = await DisplayActionSheet(
-                Shorten(idea.Text, 24), "取消", null, options.ToArray());
-
-            switch (pick)
+            else
             {
-                case "标记已落实":
-                case "取消已落实":
-                    await ToggleDoneAsync(idea);
-                    break;
+                if (idea.IsBelief)
+                {
+                    actions.Add(new Controls.IdeaActionSheet.Item(
+                        idea.PracticeCount > 0 ? $"拼一遍（已拼对 {idea.PracticeCount} 次）" : "拼一遍",
+                        () => PlayBeliefAsync(idea),
+                        bg: "#FAEEDA", fg: "#854F0B"));
+                }
 
-                case "作废":
-                case "取消作废":
-                    await ToggleVoidAsync(idea);
-                    break;
+                if (isPlan)
+                {
+                    // 「转成目标」只属于「计划行动 → 计划」：能干的那些直接做掉就行；
+                    // 历史数据证明，从非计划转出去的目标三次全部零投入。
+                    if (idea.PlanKind == 1 && string.IsNullOrEmpty(idea.GoalId))
+                    {
+                        actions.Add(new Controls.IdeaActionSheet.Item("转成目标",
+                            () => ConvertToGoalAsync(idea),
+                            bg: "#EEEDFE", fg: "#534AB7"));
+                    }
 
-                case "↑ 信念":
-                    await MakeBeliefAsync(idea);
-                    break;
+                    actions.Add(new Controls.IdeaActionSheet.Item(
+                        idea.Done ? "取消已落实" : "标记已落实",
+                        () => ToggleDoneAsync(idea)));
 
-                case "关联到…":
-                    await LinkToAsync(idea);
-                    break;
+                    actions.Add(new Controls.IdeaActionSheet.Item(
+                        string.IsNullOrEmpty(idea.ArtifactUri) ? "留成果链接" : "改成果链接",
+                        () => EditArtifactAsync(idea)));
 
-                case "留成果链接":
-                case "改成果链接":
-                    await EditArtifactAsync(idea);
-                    break;
+                    if (idea.Done && !string.IsNullOrEmpty(idea.ArtifactUri))
+                    {
+                        actions.Add(new Controls.IdeaActionSheet.Item("📄 查看成果",
+                            () => OpenArtifactAsync(idea),
+                            bg: "#E8F1EA", fg: "#2F6B3C"));
+                    }
+                }
+                else if (!idea.IsBelief)
+                {
+                    actions.Add(new Controls.IdeaActionSheet.Item("↑ 信念",
+                        () => MakeBeliefAsync(idea),
+                        bg: "#FAEEDA", fg: "#854F0B"));
+                }
 
-                case "改类型":
-                    await ChangeKindAsync(idea);
-                    break;
-
-                case "删除":
-                    await DeleteAsync(idea);
-                    break;
+                actions.Add(new Controls.IdeaActionSheet.Item("关联到…", () => LinkToAsync(idea)));
+                actions.Add(new Controls.IdeaActionSheet.Item("改类型", () => ChangeKindAsync(idea)));
             }
+
+            actions.Add(new Controls.IdeaActionSheet.Item("删除",
+                () => DeleteAsync(idea), fg: "#A32D2D"));
+
+            string subtitle = IdeaKinds.LabelOf(idea.Kind);
+            if (!string.IsNullOrEmpty(idea.GoalId)) subtitle += " · 已转成目标";
+            if (isPlan && idea.Done) subtitle += " · 已落实";
+            if (idea.IsBelief) subtitle += " · 信念";
+            if (idea.IsVoided) subtitle += " · 已作废";
+
+            await Controls.IdeaActionSheet.ShowAsync(Shorten(idea.Text, 40), subtitle, actions);
         }
 
         // ============================================================
@@ -1782,6 +1726,7 @@ namespace PersonalHub.Client
         /// 打勾 / 取消「已落实」。
         ///
         /// 只改这一个标记，不动正文、不动类型、不动 GoalId ——
+        /// 例外（R29 双向同步）：标落实时已转成目标的，目标侧一并收掉（见下）。
         /// "这条想法我做了"和"这条想法变成了目标"是两件独立的事，谁也不推导谁。
         ///
         /// 时间的口径：本地先记一个 now，服务端 <see cref="IdeaStore"/> 在 done=1 且
@@ -1797,13 +1742,59 @@ namespace PersonalHub.Client
             idea.Synced = false;
 
             await _ideas.UpdateAsync(idea);
+
+            // R29 双向同步：标落实时若已转成目标，目标侧一起收掉 ——
+            // 想法显示做完了、目标页那摊小项还全开着，两边对不上最让人怀疑数据丢了。
+            // 取消落实不反向动目标：已完成的历史记录不该被一次误点抹掉。
+            if (idea.Done && !string.IsNullOrEmpty(idea.GoalId))
+            {
+                try
+                {
+                    await CompleteGoalSideAsync(idea.GoalId, now);
+                }
+                catch
+                {
+                    // 目标侧是旁路：写不进去不能让"标落实"失败，下次在目标页手动收即可
+                }
+            }
+
             await LoadAsync();
 
             StatusLabel.Text = idea.Done
-                ? "标成已落实了。回头翻库的时候一眼就能看见。"
+                ? (string.IsNullOrEmpty(idea.GoalId)
+                    ? "标成已落实了。回头翻库的时候一眼就能看见。"
+                    : "标成已落实了。目标页那边也一并标成完成。")
                 : "已取消落实标记。";
 
             _ = _ideaSync.SyncAsync();
+        }
+
+        /// <summary>
+        /// R29 双向同步：想法标落实 → 目标置完成 + 还开着的待办/进行中小项一并标完成。
+        /// 已放弃(3)/已阻塞(4)的小项不动 —— 它们有各自的结局和原因，替人翻案就是越权。
+        /// </summary>
+        private async Task CompleteGoalSideAsync(string goalId, long now)
+        {
+            var goal = await _goals.FindAsync(goalId);
+            if (goal is null || goal.Deleted || goal.Status == 2) return;
+
+            goal.Status = 2;          // 与目标页「完成目标」同一个值
+            goal.IsCurrent = false;
+            goal.UpdatedAt = now;
+            goal.Synced = false;
+            await _goals.UpdateAsync(goal);
+            _ = _goalSync.SyncAsync();
+
+            var steps = await _goalSteps.GetByRangeAsync(0, long.MaxValue);
+            foreach (var s in steps.Where(s => s.GoalId == goalId && (s.Status == 0 || s.Status == 1)))
+            {
+                s.Status = 2;
+                s.CompletedAt = now;
+                s.UpdatedAt = now;
+                s.Synced = false;
+                await _goalSteps.UpdateAsync(s);
+            }
+            _ = _goalStepSync.SyncAsync();
         }
 
         // ============================================================
@@ -1836,16 +1827,7 @@ namespace PersonalHub.Client
             _ = _ideaSync.SyncAsync();
         }
 
-        /// <summary>作废行上的「恢复」按钮。</summary>
-        private async void OnRestoreClicked(object? sender, EventArgs e)
-        {
-            if (sender is not Button b || b.CommandParameter is not string id) return;
-
-            var idea = await _ideas.FindAsync(id);
-            if (idea is null || !idea.IsVoided) return;
-
-            await ToggleVoidAsync(idea);
-        }
+        // R29：「恢复」按钮随卡片按钮堆一起收进动作面板（ToggleVoidAsync 直接回调）。
 
         private async Task ChangeKindAsync(LocalIdea idea)
         {

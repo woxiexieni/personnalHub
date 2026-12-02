@@ -1123,6 +1123,10 @@ namespace PersonalHub.Client
             TouchStep(step);
             await _goalSteps.UpdateAsync(step);
 
+            // R29 双向同步：小项收早了重新打开，来源想法的「已落实」跟着撤 ——
+            // 不然想法库里显示做完了，目标页这摊又开了，两边对不上。
+            await UnmarkSourceIdeaDoneAsync(step.SourceIdeaId);
+
             foreach (var other in _items.SelectMany(x => x.Steps)
                          .Where(s => s.GoalId == goal.Id && s.Id != step.Id && s.Status == 1))
             {
@@ -1430,6 +1434,9 @@ namespace PersonalHub.Client
                 "待办", "进行中", "阻塞", "完成", "放弃");
             if (string.IsNullOrEmpty(pick) || pick == "取消") return;
 
+            // R29 双向同步：从「完成」改去别的状态，来源想法的「已落实」要跟着撤
+            bool wasDone = step.Status == 2;
+
             switch (pick)
             {
                 case "待办":
@@ -1506,6 +1513,10 @@ namespace PersonalHub.Client
                     }
                     break;
             }
+
+            // R29 双向同步：离开完成态（重新打开的另一种路）→ 撤来源想法的已落实
+            if (wasDone && step.Status != 2)
+                await UnmarkSourceIdeaDoneAsync(step.SourceIdeaId);
 
             TouchStep(step);
             await _goalSteps.UpdateAsync(step);
@@ -1662,6 +1673,36 @@ namespace PersonalHub.Client
             catch
             {
                 // 想法库是旁路：写不进去也不能让"完成小项"这个动作失败
+            }
+        }
+
+        /// <summary>
+        /// R29 双向同步的另一半：小项离开完成态（重新打开 / 改状态）→
+        /// 撤掉来源想法的「已落实」。只在它确实标着落实时才动 ——
+        /// 手动补标的落实不归小项管，误撤比漏撤更招人烦……但没法区分来源，
+        /// 语义上"小项没完成、想法却落实了"就是矛盾，以小项为准。
+        /// </summary>
+        private async Task UnmarkSourceIdeaDoneAsync(string ideaId)
+        {
+            if (string.IsNullOrEmpty(ideaId)) return;
+
+            try
+            {
+                var idea = await _ideas.FindAsync(ideaId);
+                if (idea is null || idea.Deleted || !idea.Done) return;
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                idea.Done = false;
+                idea.DoneAt = 0;
+                idea.UpdatedAt = now;
+                idea.Synced = false;
+                await _ideas.UpdateAsync(idea);
+
+                _ = _ideaSync.SyncAsync();
+            }
+            catch
+            {
+                // 同上：旁路失败不拖累目标页的动作
             }
         }
 

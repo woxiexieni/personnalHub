@@ -1,0 +1,189 @@
+namespace PersonalHub.Client.Controls
+{
+    /// <summary>
+    /// 想法卡的「⋯」动作面板（R29）：照目标小项面板 + SettingsSheet 的模子 ——
+    /// 点 ⋯ 从屏幕底部弹出，所有动作收在里面，卡片上不再摆一排按钮。
+    ///
+    /// 为什么是 PushModalAsync 的透明 ContentPage 而不是页内 overlay：
+    /// SettingsSheet（R27）已验证这套在本项目稳，想法库列表本身就很重，
+    /// 再叠一层常驻 overlay 不划算。
+    ///
+    /// 面板只负责"展示 + 关掉 + 回调"，不执行任何动作 ——
+    /// 写动作的实现都在 IdeaListPage 里（它们要查库、刷新列表、触发同步）。
+    /// </summary>
+    public sealed class IdeaActionSheet : ContentPage
+    {
+        /// <summary>面板上的一个动作。颜色给浅色主题的固定值 —— 面板本身是浅色底，不做深色适配（同 SettingsSheet）。</summary>
+        public sealed class Item
+        {
+            public Item(string label, Func<Task> run,
+                string bg = "#FFFFFF", string fg = "#2C2C2A", bool bold = false)
+            {
+                Label = label;
+                Run = run;
+                Bg = bg;
+                Fg = fg;
+                Bold = bold;
+            }
+
+            public string Label { get; }
+            public Func<Task> Run { get; }
+            public string Bg { get; }
+            public string Fg { get; }
+            public bool Bold { get; }
+        }
+
+        private static bool _open;
+        private readonly string _title;
+        private readonly string _subtitle;
+        private readonly IReadOnlyList<Item> _actions;
+
+        public static async Task ShowAsync(string title, string subtitle, IReadOnlyList<Item> actions)
+        {
+            if (_open || actions.Count == 0) return;
+            _open = true;
+            try
+            {
+                await Shell.Current.Navigation.PushModalAsync(
+                    new IdeaActionSheet(title, subtitle, actions), true);
+            }
+            catch
+            {
+                _open = false;
+            }
+        }
+
+        private IdeaActionSheet(string title, string subtitle, IReadOnlyList<Item> actions)
+        {
+            _title = title;
+            _subtitle = subtitle;
+            _actions = actions;
+
+            BackgroundColor = Color.FromArgb("#66000000");
+
+            var stack = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(18, 0) };
+
+            // 标题：哪条想法。右上角 ✕ 与点外面等价，都是关闭。
+            var head = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                },
+                ColumnSpacing = 8,
+            };
+            var titleLabel = new Label
+            {
+                Text = _title,
+                FontSize = 15,
+                FontAttributes = FontAttributes.Bold,
+                MaxLines = 2,
+                LineBreakMode = LineBreakMode.TailTruncation,
+                VerticalOptions = LayoutOptions.Center,
+            };
+            head.Add(titleLabel, 0);
+
+            var close = new Button
+            {
+                Text = "✕",
+                FontSize = 15,
+                WidthRequest = 34,
+                HeightRequest = 34,
+                Padding = 0,
+                CornerRadius = 17,
+                BackgroundColor = Color.FromArgb("#EDEDEA"),
+                TextColor = Color.FromArgb("#5F5E5A"),
+            };
+            close.Clicked += async (_, _) => await CloseAsync();
+            head.Add(close, 1);
+            stack.Children.Add(head);
+
+            if (_subtitle.Length > 0)
+            {
+                stack.Children.Add(new Label
+                {
+                    Text = _subtitle,
+                    FontSize = 11,
+                    TextColor = Color.FromArgb("#8A8A8E"),
+                    Margin = new Thickness(0, 4, 0, 0),
+                });
+            }
+
+            stack.Children.Add(new BoxView
+            {
+                HeightRequest = 1,
+                Color = Color.FromArgb("#E3E0D8"),
+                Margin = new Thickness(0, 12, 0, 10),
+            });
+
+            foreach (var a in _actions)
+            {
+                var btn = new Button
+                {
+                    Text = a.Label,
+                    FontSize = 14,
+                    FontAttributes = a.Bold ? FontAttributes.Bold : FontAttributes.None,
+                    HorizontalOptions = LayoutOptions.Fill,
+                    HeightRequest = 46,
+                    Padding = new Thickness(14, 0),
+                    CornerRadius = 10,
+                    BackgroundColor = Color.FromArgb(a.Bg),
+                    TextColor = Color.FromArgb(a.Fg),
+                    Margin = new Thickness(0, 0, 0, 8),
+                };
+                var run = a.Run;
+                btn.Clicked += async (_, _) =>
+                {
+                    await CloseAsync();
+                    try { await run(); }
+                    catch { /* 动作自己的处理器负责报错，面板不背锅 */ }
+                };
+                stack.Children.Add(btn);
+            }
+
+            var panel = new Border
+            {
+                BackgroundColor = Color.FromArgb("#FAFAF8"),
+                StrokeThickness = 0,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+                {
+                    CornerRadius = new CornerRadius(18, 18, 0, 0),
+                },
+                Padding = new Thickness(0, 14, 0, 24),
+                VerticalOptions = LayoutOptions.End,
+                Content = new ScrollView { Content = stack },
+            };
+
+            var outside = new BoxView { Color = Colors.Transparent };
+            outside.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await CloseAsync()),
+            });
+
+            var grid = new Grid
+            {
+                RowDefinitions =
+                {
+                    new RowDefinition(GridLength.Star),
+                    new RowDefinition(GridLength.Auto),
+                },
+            };
+            grid.Add(outside, 0, 0);
+            grid.Add(panel, 0, 1);
+            Content = grid;
+        }
+
+        private async Task CloseAsync()
+        {
+            try
+            {
+                await Shell.Current.Navigation.PopModalAsync(true);
+            }
+            finally
+            {
+                _open = false;
+            }
+        }
+    }
+}
