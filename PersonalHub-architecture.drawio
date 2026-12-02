@@ -1,4 +1,4 @@
-<mxfile host="app.diagrams.net" agent="WorkBuddy" pages="2">
+<mxfile host="app.diagrams.net" agent="WorkBuddy" pages="4">
   <diagram id="personalhub-arch" name="PersonalHub 系统架构">
     <mxGraphModel dx="2424" dy="1403" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1300" math="0" shadow="0">
       <root>
@@ -205,8 +205,8 @@
       </root>
     </mxGraphModel>
   </diagram>
-  <diagram id="pdca-loop" name="交互逻辑与PDCA闭环">
-    <mxGraphModel dx="1172" dy="678" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="800" math="0" shadow="0">
+  <diagram id="pdca-loop" name="交互逻辑与PDCA闭环|闭环没跑起来">
+    <mxGraphModel dx="1512" dy="875" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="800" math="0" shadow="0">
       <root>
         <mxCell id="0" />
         <mxCell id="1" parent="0" />
@@ -294,7 +294,115 @@
           <mxGeometry relative="1" as="geometry" />
         </mxCell>
         <mxCell id="concl" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fontSize=12;fillColor=#eaf3de;strokeColor=#3b6d11;verticalAlign=middle;" value="结论：P→D→C→A 主环已通（立卡 → 试法 → 证据/评估 → 三选一处置 → 换招/关卡/反馈回输入）。两个断点：① 「有效，继续」无持久化（加 LastReviewedAt + 超期提醒即闭合）；② 模式沉淀是软引用，v2 再真关联。" vertex="1">
-          <mxGeometry height="60" width="1450" x="30" y="610" as="geometry" />
+          <mxGeometry height="60" width="1450" x="35" y="580" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="Ofz1YfLyRK6hhFb7XPX4" name="目标|想法|时间片 闭环">
+    <mxGraphModel dx="2233" dy="1983" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-26" connectable="0" parent="1" style="group" value="" vertex="1">
+          <mxGeometry height="540" width="1060" x="-140" y="-80" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-25" parent="nS9T7ZlyrpxXNWZHs00L-26" style="rounded=1;whiteSpace=wrap;html=1;roundedPerimeter=1;" value="" vertex="1">
+          <mxGeometry height="410" width="970" x="90" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-3" parent="nS9T7ZlyrpxXNWZHs00L-26" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="优化personhub" vertex="1">
+          <mxGeometry height="120" width="140" x="150" y="220" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-4" parent="nS9T7ZlyrpxXNWZHs00L-3" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="计划行动+想法库的打开卡顿问题" vertex="1">
+          <mxGeometry height="30" width="140" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-5" parent="nS9T7ZlyrpxXNWZHs00L-3" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 2" vertex="1">
+          <mxGeometry height="30" width="140" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-6" parent="nS9T7ZlyrpxXNWZHs00L-3" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 3" vertex="1">
+          <mxGeometry height="30" width="140" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-21" edge="1" parent="nS9T7ZlyrpxXNWZHs00L-26" source="nS9T7ZlyrpxXNWZHs00L-7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;defaultLabelBackgroundColor=page;labelPadding=0 4;entryX=0.5;entryY=0;entryDx=0;entryDy=0;" target="nS9T7ZlyrpxXNWZHs00L-3">
+          <mxGeometry relative="1" as="geometry">
+            <mxPoint x="440" y="200" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-22" connectable="0" parent="nS9T7ZlyrpxXNWZHs00L-21" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="显示状态" vertex="1">
+          <mxGeometry relative="1" x="0.2875" y="-3" as="geometry">
+            <mxPoint x="-24" y="3" as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-7" parent="nS9T7ZlyrpxXNWZHs00L-26" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="OKR模型" vertex="1">
+          <mxGeometry height="120" width="140" x="410" y="250" as="geometry">
+            <mxRectangle height="30" width="90" x="330" y="100" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-8" parent="nS9T7ZlyrpxXNWZHs00L-7" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 1" vertex="1">
+          <mxGeometry height="30" width="140" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-9" parent="nS9T7ZlyrpxXNWZHs00L-7" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 2" vertex="1">
+          <mxGeometry height="30" width="140" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-10" parent="nS9T7ZlyrpxXNWZHs00L-7" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 3" vertex="1">
+          <mxGeometry height="30" width="140" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-12" edge="1" parent="nS9T7ZlyrpxXNWZHs00L-26" source="nS9T7ZlyrpxXNWZHs00L-4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" target="nS9T7ZlyrpxXNWZHs00L-7" value="1：1">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-13" parent="nS9T7ZlyrpxXNWZHs00L-26" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="OKR模型如何建立" vertex="1">
+          <mxGeometry height="120" width="310" x="660" y="240" as="geometry">
+            <mxRectangle height="30" width="140" x="660" y="300" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-14" parent="nS9T7ZlyrpxXNWZHs00L-13" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;fontColor=light-dark(#FFFFFFD9,#FAFAFAD9);" value="&lt;font style=&quot;font-size: 9px;&quot;&gt;O 写法模板：&lt;span style=&quot;font-style: normal; font-variant: normal; font-size-adjust: none; font-language-override: normal; font-kerning: auto; font-optical-sizing: auto; font-feature-settings: normal; font-variation-settings: normal; font-stretch: normal; font-family: ui-sans-serif, system-ui, sans-serif, &amp;quot;Apple Color Emoji&amp;quot;, &amp;quot;Segoe UI Emoji&amp;quot;, &amp;quot;Segoe UI Symbol&amp;quot;, &amp;quot;Noto Color Emoji&amp;quot;; line-height: 24px; flex: 0 1 auto; flex-direction: row; justify-content: normal; align-items: normal; padding: 0px; margin: 0px; background: none 0% 0% / auto repeat scroll padding-box border-box rgba(0, 0, 0, 0);&quot;&gt;动词 + 核心方向 + 价值&lt;/span&gt;&lt;/font&gt;" vertex="1">
+          <mxGeometry height="30" width="310" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-15" parent="nS9T7ZlyrpxXNWZHs00L-13" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;fontColor=light-dark(#FFFFFFD9,#FFFFFFD9);" value="&lt;font style=&quot;font-size: 9px;&quot;&gt;KR 判断标准：&lt;span style=&quot;font-style: normal; font-variant: normal; font-size-adjust: none; font-language-override: normal; font-kerning: auto; font-optical-sizing: auto; font-feature-settings: normal; font-variation-settings: normal; font-stretch: normal; font-family: ui-sans-serif, system-ui, sans-serif, &amp;quot;Apple Color Emoji&amp;quot;, &amp;quot;Segoe UI Emoji&amp;quot;, &amp;quot;Segoe UI Symbol&amp;quot;, &amp;quot;Noto Color Emoji&amp;quot;; line-height: 24px; flex: 0 1 auto; flex-direction: row; justify-content: normal; align-items: normal; padding: 0px; margin: 0px; background: none 0% 0% / auto repeat scroll padding-box border-box rgba(0, 0, 0, 0);&quot;&gt;到期可以打分（0~1），有指标、有基线、有目标值&lt;/span&gt;&lt;/font&gt;" vertex="1">
+          <mxGeometry height="30" width="310" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-16" parent="nS9T7ZlyrpxXNWZHs00L-13" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="&amp;nbsp;KR打分规则（0~1 分制）" vertex="1">
+          <mxGeometry height="30" width="310" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-17" edge="1" parent="nS9T7ZlyrpxXNWZHs00L-26" style="endArrow=classic;html=1;rounded=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint y="290" as="sourcePoint" />
+            <mxPoint x="150" y="290" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-18" connectable="0" parent="nS9T7ZlyrpxXNWZHs00L-17" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="想法" vertex="1">
+          <mxGeometry relative="1" y="1" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-19" edge="1" parent="nS9T7ZlyrpxXNWZHs00L-26" source="nS9T7ZlyrpxXNWZHs00L-7" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=-0.01;entryY=0.233;entryDx=0;entryDy=0;entryPerimeter=0;defaultLabelBackgroundColor=page;labelPadding=0 4;endArrow=diamondThin;endFill=1;" target="nS9T7ZlyrpxXNWZHs00L-15">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-23" edge="1" parent="nS9T7ZlyrpxXNWZHs00L-26" style="endArrow=classic;html=1;rounded=0;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="">
+          <mxGeometry height="50" relative="1" width="50" as="geometry">
+            <mxPoint x="470" as="sourcePoint" />
+            <mxPoint x="469.9982758620688" y="200" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="nS9T7ZlyrpxXNWZHs00L-24" connectable="0" parent="nS9T7ZlyrpxXNWZHs00L-23" style="edgeLabel;html=1;align=center;verticalAlign=middle;resizable=0;points=[];inheritText=1;defaultLabelBackgroundColor=page;labelPadding=0 4;" value="周期检测复盘" vertex="1">
+          <mxGeometry relative="1" x="0.29" y="-3" as="geometry">
+            <mxPoint as="offset" />
+          </mxGeometry>
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="gpQtt0ypD3Qi33LPEvKT" name="时间线切割">
+    <mxGraphModel dx="1406" dy="814" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="CKutzSB2enSZg7MJLWzt-1" parent="1" style="swimlane;swimlaneCorners=1;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="时间线切割8种信号" vertex="1">
+          <mxGeometry height="75" width="600" x="150" y="80" as="geometry">
+            <mxRectangle height="30" width="120" x="300" y="290" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="CKutzSB2enSZg7MJLWzt-2" parent="CKutzSB2enSZg7MJLWzt-1" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;color: rgb(224, 224, 224); font-family: system-ui, -apple-system, BlinkMacSystemFont, &amp;quot;Segoe UI&amp;quot;, Roboto, sans-serif; white-space: nowrap; background-color: rgb(31, 31, 31);&quot;&gt;亮屏 / 灭屏 / 解锁 / 网络 / App / 运动 / Wi-Fi / 定位　—　番茄钟运行时全停&lt;/span&gt;" vertex="1">
+          <mxGeometry height="45" width="600" y="30" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

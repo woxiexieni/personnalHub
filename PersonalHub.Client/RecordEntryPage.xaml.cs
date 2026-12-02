@@ -202,6 +202,45 @@ namespace PersonalHub.Client
                 TextColor = Color.FromArgb("#5F5E5A"),
             });
 
+            // R26：权限名单里有包名（IsListening=true）≠ 服务真的连着。
+            // 覆盖安装后系统会解绑监听服务但保留权限开关 —— 这就是"假开"：
+            // 界面一切正常、通知却再也不进来。
+            //
+            // ServiceConnected 是进程内标记，app 刚启动、OnResume 的异步重绑回调
+            // 还没到时会短暂为 false —— 直接报"未连接"会误伤。所以只在
+            // "有探针但最新一条已经很旧"（说明确实有一阵子没收到通知）时才给警告；
+            // 重绑按钮则常驻（低调样式），任何时候点了都只是幂等请求，无害。
+            bool stale = probes.Count > 0
+                && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - probes[0].NotifiedAt > 6 * 3_600_000L;
+            if (!PaymentListenerHelper.ServiceConnected && stale)
+            {
+                stack.Children.Add(new Label
+                {
+                    Text = "监听服务可能已断开（更新 app 后常见）— 通知不会进来",
+                    FontSize = 11,
+                    TextColor = Color.FromArgb("#A32D2D"),
+                });
+            }
+
+            var rebind = new Button
+            {
+                Text = "重新绑定通知监听",
+                FontSize = 11,
+                HeightRequest = 30,
+                Padding = new Thickness(10, 0),
+                BackgroundColor = Color.FromArgb("#F1EFE8"),
+                TextColor = Color.FromArgb("#5F5E5A"),
+                HorizontalOptions = LayoutOptions.Start,
+            };
+            rebind.Clicked += async (_, _) =>
+            {
+                PaymentListenerHelper.RequestRebind();
+                await DisplayAlert("已请求重绑",
+                    "等 2~3 秒后发一条微信消息，再看这里有没有新记录。", "好");
+                await RefreshPendingPanelAsync();
+            };
+            stack.Children.Add(rebind);
+
             if (probes.Count == 0)
             {
                 stack.Children.Add(new Label

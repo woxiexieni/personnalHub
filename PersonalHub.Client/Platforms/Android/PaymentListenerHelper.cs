@@ -1,5 +1,6 @@
 using Android.Content;
 using Android.Provider;
+using Android.Service.Notification;
 
 namespace PersonalHub.Client
 {
@@ -11,6 +12,13 @@ namespace PersonalHub.Client
     /// </summary>
     public static class PaymentListenerHelper
     {
+        /// <summary>
+        /// 系统是否已经把监听服务连上（真正的连接状态，不是"权限名单里有没有包名"）。
+        /// 由服务的 OnListenerConnected / OnListenerDisconnected 维护 —— 假开的关键就在这：
+        /// 权限字符串还在，但服务被解绑后不会再连上，这个标记会留在 false。
+        /// </summary>
+        public static volatile bool ServiceConnected;
+
         /// <summary>本 app 是否已被授予「通知使用权」。</summary>
         public static bool IsListening()
         {
@@ -27,6 +35,35 @@ namespace PersonalHub.Client
             catch
             {
                 return false;
+            }
+        }
+
+        /// <summary>
+        /// 请求系统重新绑定监听服务（R26）。
+        ///
+        /// 为什么必须有：覆盖安装（更新 app）时系统会解绑 NotificationListenerService，
+        /// 但"通知使用权"名单里的包名还在 —— IsListening() 照样返回 true，
+        /// 界面看不出任何问题，通知却再也不进来。只有关→开权限或 RequestRebind
+        /// 才会让系统真正重绑。这里在 app 更新广播 / OnResume / 排查卡按钮三处调用，
+        /// 用户以后更新完不用再手动关→开。
+        ///
+        /// API 24+ 才有这个方法（本项目最低 21），低版本直接跳过 —— 低版本上
+        /// 覆盖安装后的绑定行为不同，且用户量可以忽略。绝不抛异常。
+        /// </summary>
+        public static void RequestRebind()
+        {
+            try
+            {
+                if (!OperatingSystem.IsAndroidVersionAtLeast(24)) return;
+
+                var context = global::Android.App.Application.Context;
+                var component = new ComponentName(context, Java.Lang.Class.FromType(
+                    typeof(PaymentNotificationListenerService)));
+                NotificationListenerService.RequestRebind(component);
+            }
+            catch
+            {
+                // 重绑失败不致命：最坏退回现状（用户手动关→开权限）。
             }
         }
 

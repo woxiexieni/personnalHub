@@ -156,6 +156,19 @@
 		<!-- 离线优先：本地账单库。自带 SQLitePCLRaw.bundle_green，Windows/Android 均可用。 -->
 		
 	</ItemGroup>
+	<ItemGroup>
+	  <Compile Update="common.Resource\Resource.Designer.cs">
+	    <DesignTime>True</DesignTime>
+	    <AutoGen>True</AutoGen>
+	    <DependentUpon>Resource.resx</DependentUpon>
+	  </Compile>
+	</ItemGroup>
+	<ItemGroup>
+	  <EmbeddedResource Update="common.Resource\Resource.resx">
+	    <Generator>ResXFileCodeGenerator</Generator>
+	    <LastGenOutput>Resource.Designer.cs</LastGenOutput>
+	  </EmbeddedResource>
+	</ItemGroup>
 
 	<!--
 	  ===== MAUI-Windows 专属修复（CS0246 根因） =====

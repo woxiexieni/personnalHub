@@ -34,6 +34,10 @@ namespace PersonalHub.Client
                 {
                     Platforms.Android.PomodoroServiceHelper.StartService();
                 }
+
+                // R26：通知监听服务被系统解绑后，权限开关还显示"开"，实际收不到通知。
+                // 每次打开 app 请求一次重绑（幂等，已连着时系统直接忽略）。
+                PaymentListenerHelper.RequestRebind();
             }
             catch
             {

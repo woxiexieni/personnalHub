@@ -29,6 +29,17 @@ namespace PersonalHub.Client
         {
             try
             {
+                // R26：覆盖安装（更新 app）后系统会解绑通知监听服务，但权限名单里
+                // 包名还在 —— 界面看不出异常，通知却再也不进来。收到更新广播时
+                // 主动请求重绑一次，用户以后更新完不用再手动关→开通知使用权。
+                //
+                // 必须放在下面时间片的两个提前返回之前：通知使用权和使用情况访问权限
+                // 是两码事，只给了前者的人不该被后者的检查挡掉重绑。
+                if (intent?.Action == Intent.ActionMyPackageReplaced)
+                {
+                    PaymentListenerHelper.RequestRebind();
+                }
+
                 // 用户主动关掉的总开关要尊重：关了就不拉起，不偷偷复活。
                 if (!Preferences.Default.Get(SegmentEnabledKey, true)) return;
 

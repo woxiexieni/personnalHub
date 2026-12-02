@@ -30,6 +30,23 @@ namespace PersonalHub.Client
     [IntentFilter(new[] { "android.service.notification.NotificationListenerService" })]
     public class PaymentNotificationListenerService : NotificationListenerService
     {
+        /// <summary>
+        /// R26：系统真正连上监听服务时回调 —— 这是"服务活着"的唯一可靠信号。
+        /// 和权限名单字符串（IsListening）区分开：后者只是"用户允许了"，不代表服务连着。
+        /// 假开时权限字符串还在，但这个回调不会再进来，标记留在 false。
+        /// </summary>
+        public override void OnListenerConnected()
+        {
+            base.OnListenerConnected();
+            PaymentListenerHelper.ServiceConnected = true;
+        }
+
+        public override void OnListenerDisconnected()
+        {
+            PaymentListenerHelper.ServiceConnected = false;
+            base.OnListenerDisconnected();
+        }
+
         public override void OnNotificationPosted(StatusBarNotification? sbn)
         {
             try
