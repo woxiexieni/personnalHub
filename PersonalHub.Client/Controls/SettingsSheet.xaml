@@ -1,0 +1,116 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
+             x:Class="PersonalHub.Client.Controls.SettingsSheet"
+             BackgroundColor="#66000000">
+
+    <!--
+      底部滑出的设置面板（R27 C# → R30 XAML）。
+      BindingContext 在 code-behind 里设成 languageExtention.instance，
+      所以下面的 {Binding culture.Name} 走的正是那个单例。
+
+      想给某个按钮文字做多语言，照这个写法（索引器 key 是 resx 里的名字）：
+          <Button ...>
+            <Button.Text>
+              <Binding Path="[about]" />
+            </Button.Text>
+          </Button>
+      切语言时 languageExtention 发 PropertyChanged("Item[]")，Text 就地重取。
+      不建议用 {x:Static helper:...} 直接写强类型 Resource.about：
+      那份类是 internal，且 key 改了要重新编译才生成属性。
+    -->
+    <Grid RowDefinitions="*,Auto">
+
+        <!-- 上半部分：点外面关掉面板 -->
+        <BoxView Color="Transparent" Grid.Row="0">
+            <BoxView.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnOutsideTapped" />
+            </BoxView.GestureRecognizers>
+        </BoxView>
+
+        <!-- 下半部分：底部圆角卡片 -->
+        <Border Grid.Row="1"
+                BackgroundColor="#FAFAF8"
+                StrokeThickness="0"
+                HeightRequest="520"
+                VerticalOptions="End"
+                Padding="0,8,0,24">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="18,18,0,0" />
+            </Border.StrokeShape>
+
+            <ScrollView>
+                <VerticalStackLayout Spacing="0" Padding="18,0">
+
+                    <!-- 标题行：中间「设置」，右上角 ✕ -->
+                    <Grid ColumnDefinitions="*,Auto,*">
+                        <Label Grid.Column="1"
+                               Text="设置"
+                               FontSize="16"
+                               FontAttributes="Bold"
+                               HorizontalOptions="Center"
+                               VerticalOptions="Center" />
+                        <Button Grid.Column="2"
+                                Text="✕"
+                                FontSize="16"
+                                WidthRequest="36"
+                                HeightRequest="36"
+                                Padding="0"
+                                CornerRadius="18"
+                                BackgroundColor="#EDEDEA"
+                                TextColor="#5F5E5A"
+                                HorizontalOptions="End"
+                                Clicked="OnCloseClicked" />
+                    </Grid>
+
+                    <Label Text="系统设置"
+                           FontSize="11"
+                           TextColor="#8A8A8E"
+                           Margin="0,18,0,6" />
+
+                    <Button Text="时间线设置   ›"
+                            FontSize="14"
+                            HorizontalOptions="Fill"
+                            HeightRequest="46"
+                            Padding="14,0"
+                            CornerRadius="10"
+                            BackgroundColor="#FFFFFF"
+                            TextColor="#2C2C2A"
+                            Margin="0,0,0,8"
+                            Clicked="OnTimelineClicked" />
+
+                    <!-- R28：规则只查看/停用/删除，不做编辑框 -->
+                    <Button Text="自动记账规则   ›"
+                            FontSize="14"
+                            HorizontalOptions="Fill"
+                            HeightRequest="46"
+                            Padding="14,0"
+                            CornerRadius="10"
+                            BackgroundColor="#FFFFFF"
+                            TextColor="#2C2C2A"
+                            Margin="0,0,0,8"
+                            Clicked="OnRulesClicked" />
+
+                    <Button HorizontalOptions="Fill"
+                            HeightRequest="46"
+                            Padding="14,0"
+                            CornerRadius="10"
+                            BackgroundColor="#FFFFFF"
+                            TextColor="#2C2C2A"
+                            Margin="0,0,0,8"
+                            Clicked="OnAboutClicked"
+                            Text="{Binding [about], Source={x:Static helper:languageExtention.instance}}"/>
+
+
+
+                    <Label Text="改完立即生效，不用重启 app。调得不对随时回来改。"
+                           FontSize="11"
+                           TextColor="#8A8A8E"
+                           Margin="0,6,0,0" />
+
+                </VerticalStackLayout>
+            </ScrollView>
+        </Border>
+    </Grid>
+</ContentPage>

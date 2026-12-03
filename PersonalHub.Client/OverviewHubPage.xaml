@@ -5,7 +5,8 @@
              Title="概览">
 
     <ContentPage.ToolbarItems>
-        <ToolbarItem Text="⚙" Order="Primary" Priority="0" Clicked="OnSettingsClicked"/>
+        <ToolbarItem  Order="Primary" Priority="0" Clicked="OnSettingsClicked"
+                      IconImageSource="2b8a50901b2b6c27.png"/>
     </ContentPage.ToolbarItems>
 
     <ScrollView>

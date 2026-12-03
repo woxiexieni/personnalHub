@@ -2,13 +2,16 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="PersonalHub.Client.IdeaEntryPage"
+             xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
              Title="想法">
 
     <ScrollView>
         <VerticalStackLayout Padding="20,12" Spacing="12">
 
-            <Label Text="冒出来什么就写什么。不用先判断它算不算回事，也不用先分类。"
-                   FontSize="12" TextColor="{StaticResource Gray500}" LineBreakMode="WordWrap"/>
+            <Label Text="{Binding [Time], Source={x:Static helper:languageExtention.instance}}"
+                    FontSize="12"
+                   TextColor="{StaticResource Gray500}"
+                   LineBreakMode="WordWrap"/>
 
             <!--
                 一个大框，没有标题栏、没有必填项。
