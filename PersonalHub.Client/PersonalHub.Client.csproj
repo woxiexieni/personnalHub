@@ -230,6 +230,9 @@
 	  <MauiXaml Update="Controls\About.xaml">
 	    <Generator>MSBuild:Compile</Generator>
 	  </MauiXaml>
+	  <MauiXaml Update="Controls\AnchoredPicker.xaml">
+	    <Generator>MSBuild:Compile</Generator>
+	  </MauiXaml>
 	</ItemGroup>
 	<!--
 	  R30：VS 的 resx 自定义工具（Generator + LastGenOutput）已移除。

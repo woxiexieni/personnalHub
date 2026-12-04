@@ -7,6 +7,7 @@ namespace PersonalHub.Client.Controls;
 public partial class AnchoredPicker : ContentView
 {
     //把字段注册到定义上的方法  IList+BindableProperty
+    //思考为什么这么写呀！
 
 
     public IList ItemsSource
