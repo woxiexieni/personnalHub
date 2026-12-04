@@ -120,6 +120,9 @@
   <data name="about" xml:space="preserve">
     <value>关于</value>
   </data>
+  <data name="ClickChange" xml:space="preserve">
+    <value>点击切换</value>
+  </data>
   <data name="languageChoose" xml:space="preserve">
     <value>选择语言</value>
   </data>

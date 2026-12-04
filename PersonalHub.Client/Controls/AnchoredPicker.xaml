@@ -1,0 +1,84 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ctrl="clr-namespace:PersonalHub.Client.Controls"
+             xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
+             x:Class="PersonalHub.Client.Controls.AnchoredPicker"
+             x:Name="Root">
+    <!--不懂这个是干什么的-->
+    <ContentView.Resources>
+        <ctrl:EqualConverter x:Key="Eq" />
+    </ContentView.Resources>
+
+    <Grid RowDefinitions="Auto,Auto" RowSpacing="4" ColumnDefinitions="*,Auto">
+        <!--卡片1-->
+        <Border Grid.Row="0"
+        Background="White"
+        Stroke="Grey"
+        StrokeThickness="1"
+        Padding="14,10" >
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="10"/>
+            </Border.StrokeShape>
+            <Border.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnTriggerTapped"/>
+            </Border.GestureRecognizers>
+
+            <Grid ColumnDefinitions="*,Auto">
+                
+                <Label Grid.Column="0"
+               Text="{Binding SelectedItem, Source={x:Reference Root}}"
+               TextColor="DarkGray" FontSize="14"
+               VerticalOptions="Center"/>
+
+                <Label Grid.Column="1"
+               Text="{Binding [ClickChange], Source={x:Static helper:languageExtention.instance}}"
+               TextColor="DimGrey" FontSize="14"
+               VerticalOptions="Center"/>
+            </Grid>
+
+        </Border>
+        
+        <!--显示的下拉框列表-->
+
+        <Border x:Name="Popup" Grid.Row="1"
+                IsVisible="False"
+                Background="White"
+                Stroke="Grey"
+                StrokeThickness="1"
+                Padding="6">
+            <Border.StrokeShape>
+                <RoundRectangle CornerRadius="10"/>
+            </Border.StrokeShape>
+            <CollectionView x:Name="List"
+                            ItemsSource="{Binding ItemsSource ,Source={x:Reference Root}}"
+                            SelectedItem="{Binding SelectedItem,Source={x:Reference Root},Mode=TwoWay}"
+                            SelectionMode="Single"
+                            SelectionChanged="OnSelectChanged"
+                            HeightRequest="120">
+
+                <CollectionView.ItemTemplate>
+
+                    <DataTemplate>
+                        <Grid ColumnDefinitions="*,Auto" Padding="12,10">
+                            <Label Grid.Column="0" Text="{Binding .}"
+                        TextColor="#2C2C2A" FontSize="14"
+                        VerticalOptions="Center" />
+                            <Label Grid.Column="1" Text="?"
+                        TextColor="#4CAF50" FontSize="14"
+                        VerticalOptions="Center">
+                                <Label.IsVisible>
+                                    <MultiBinding Converter="{StaticResource Eq}">
+                                        <Binding Path="." />
+                                        <Binding Path="SelectedItem" Source="{x:Reference Root}" />
+                                    </MultiBinding>
+                                </Label.IsVisible>
+                            </Label>
+                        </Grid>
+                    </DataTemplate>
+                </CollectionView.ItemTemplate>
+            </CollectionView>
+        </Border>
+    </Grid>
+
+</ContentView>
