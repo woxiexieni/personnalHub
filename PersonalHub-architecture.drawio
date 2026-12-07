@@ -1,4 +1,4 @@
-<mxfile host="app.diagrams.net" agent="WorkBuddy" pages="4">
+<mxfile host="app.diagrams.net" agent="WorkBuddy" pages="5">
   <diagram id="personalhub-arch" name="PersonalHub 系统架构">
     <mxGraphModel dx="2424" dy="1403" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1700" pageHeight="1300" math="0" shadow="0">
       <root>
@@ -414,6 +414,215 @@
         </mxCell>
         <mxCell id="w2cPvsdes2r37O-mLo0C-5" parent="w2cPvsdes2r37O-mLo0C-4" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="利用多个信号的组合判断。（过程流）就是一连串的信号匹配合适后进行归类" vertex="1">
           <mxGeometry height="45" width="600" y="30" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="timeline-segmentation-codex" name="时间线分片逻辑（codex 优化版）">
+    <mxGraphModel dx="1694" dy="981" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="1600" pageHeight="1600" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="ts-title" parent="1" style="text;html=1;fontSize=18;fontStyle=1;align=left;verticalAlign=middle;strokeColor=none;fillColor=none;fontColor=#1A1A1A;" value="时间线分片逻辑（codex 优化版）— SegmentCapture.cs" vertex="1">
+          <mxGeometry height="40" width="1200" x="60" y="35" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s1" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="屏幕亮灭&lt;br&gt;SigScreenOn / Off" vertex="1">
+          <mxGeometry height="56" width="210" x="70" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s2" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="解锁&lt;br&gt;SigUnlock" vertex="1">
+          <mxGeometry height="56" width="210" x="300" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s3" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="App 使用统计&lt;br&gt;SigApp" vertex="1">
+          <mxGeometry height="56" width="210" x="530" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s4" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="Wi-Fi SSID&lt;br&gt;SigWifi" vertex="1">
+          <mxGeometry height="56" width="210" x="760" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s5" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="加速度/运动&lt;br&gt;SigMotion" vertex="1">
+          <mxGeometry height="56" width="210" x="990" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-s6" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E1F5EE;strokeColor=#0F6E56;fontColor=#1A1A1A;fontSize=11;arcSize=20;" value="被动定位/网络&lt;br&gt;SigLocation / Net" vertex="1">
+          <mxGeometry height="56" width="210" x="1220" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-entry" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="HandleSignal(type, atMs, payload)&lt;br&gt;任意线程调用 · 绝不抛异常" vertex="1">
+          <mxGeometry height="50" width="420" x="560" y="200" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-paused" parent="1" style="shape=rhombus;perimeter=rhombusPerimeter;whiteSpace=wrap;html=1;fillColor=#FAEEDA;strokeColor=#BA7517;fontColor=#1A1A1A;fontSize=11;" value="Paused?&lt;br&gt;番茄钟在跑" vertex="1">
+          <mxGeometry height="70" width="200" x="640" y="290" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-return" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1EFE8;strokeColor=#5F5E5A;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="return&lt;br&gt;信号收了也不切段（Pause 时已收口）" vertex="1">
+          <mxGeometry height="50" width="260" x="940" y="300" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-debounce" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="去抖：同类信号 &lt; debounce 直接丢&lt;br&gt;App 不去抖" vertex="1">
+          <mxGeometry height="48" width="420" x="560" y="395" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-buffer" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="进缓冲 _signals&lt;br&gt;上限 900 条（运动 1/分钟撑 15 小时）" vertex="1">
+          <mxGeometry height="48" width="420" x="560" y="475" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-break-chk" parent="1" style="shape=rhombus;perimeter=rhombusPerimeter;whiteSpace=wrap;html=1;fillColor=#FAEEDA;strokeColor=#BA7517;fontColor=#1A1A1A;fontSize=11;" value="UseNewRules&lt;br&gt;且 _idlePending?" vertex="1">
+          <mxGeometry height="70" width="200" x="640" y="560" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-break" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1EFE8;strokeColor=#5F5E5A;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="breakIdle = true&lt;br&gt;普通收口 idle_broken_*" vertex="1">
+          <mxGeometry height="60" width="270" x="950" y="570" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-switch" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="switch(type) 状态机&lt;br&gt;（锁内判定，pendingEnd 锁外收口）" vertex="1">
+          <mxGeometry height="44" width="420" x="560" y="670" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-screen" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="亮屏 / 解锁&lt;br&gt;_current=null → 开段&lt;br&gt;≥90min → 强切" vertex="1">
+          <mxGeometry height="90" width="290" x="80" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-off" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="熄屏&lt;br&gt;收口当前段&lt;br&gt;SigScreenOff" vertex="1">
+          <mxGeometry height="90" width="290" x="390" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-app" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#FCEBEB;strokeColor=#A32D2D;fontColor=#1A1A1A;fontSize=11;arcSize=15;strokeWidth=2;" value="App（codex 新增）&lt;br&gt;首针开段 · 目的候选持续 3min 才确认边界&lt;br&gt;90min 硬上限兜底" vertex="1">
+          <mxGeometry height="90" width="290" x="700" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-feature" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1EFE8;strokeColor=#5F5E5A;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="motion / wifi / location / net&lt;br&gt;只做段内特征，不参与状态机" vertex="1">
+          <mxGeometry height="90" width="290" x="1010" y="750" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-pending" parent="1" style="shape=rhombus;perimeter=rhombusPerimeter;whiteSpace=wrap;html=1;fillColor=#FAEEDA;strokeColor=#BA7517;fontColor=#1A1A1A;fontSize=11;" value="pendingEnd ≥ 0?" vertex="1">
+          <mxGeometry height="70" width="200" x="735" y="1010" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-idle" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="睡觉待判&lt;br&gt;UseNewRules + 熄屏 + 家 Wi-Fi&lt;br&gt;→ EnterIdlePending（不立即落段）" vertex="1">
+          <mxGeometry height="76" width="400" x="265" y="1120" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-idle-timer" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="定时器 SleepMinutes 到点&lt;br&gt;一直没被打断 → 定成整块 sleep_idle" vertex="1">
+          <mxGeometry height="56" width="400" x="265" y="1230" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-idle-break" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1EFE8;strokeColor=#5F5E5A;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="被打断（解锁/亮屏/App/大运动/&lt;br&gt;位移/Wi-Fi 变化）→ 普通收口" vertex="1">
+          <mxGeometry height="56" width="400" x="265" y="1300" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-close" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F1FB;strokeColor=#185FA5;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="CloseSegmentAsync(start, end, signal)" vertex="1">
+          <mxGeometry height="60" width="400" x="935" y="1120" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-drop" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#F1EFE8;strokeColor=#5F5E5A;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="短段丢弃&lt;br&gt;minutes &lt; MinSegmentMinutes → return" vertex="1">
+          <mxGeometry height="48" width="400" x="935" y="1210" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-extract" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="特征提取（锁内一次读完缓冲）&lt;br&gt;app 众数 / motion 众数 / Wi-Fi 末次&lt;br&gt;熄屏段回溯首个「解锁 / 前台应用」作起点" vertex="1">
+          <mxGeometry height="72" width="400" x="935" y="1270" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-label" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="候选标签&lt;br&gt;sleep → commute → entertain → code(兜底)" vertex="1">
+          <mxGeometry height="56" width="400" x="935" y="1355" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-merge" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#EEEDFE;strokeColor=#534AB7;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="相邻合并&lt;br&gt;同标签 + 间隔 ≤ MergeGapMinutes → 扩老段" vertex="1">
+          <mxGeometry height="48" width="400" x="935" y="1425" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-save" parent="1" style="rounded=1;whiteSpace=wrap;html=1;fillColor=#E6F1FB;strokeColor=#185FA5;fontColor=#1A1A1A;fontSize=11;arcSize=15;" value="落库 LocalPendingSegment&lt;br&gt;Status=0 待确认 · 保留 7 天" vertex="1">
+          <mxGeometry height="52" width="400" x="935" y="1487" as="geometry" />
+        </mxCell>
+        <mxCell id="ts-legend" parent="1" style="text;html=1;fontSize=11;align=left;verticalAlign=top;strokeColor=none;fillColor=none;fontColor=#5F5E5A;whiteSpace=wrap;" value="图例：红色 = codex 本次新增的 App 目的边界逻辑；灰色 = 不改变切段的旁路；参数全部读 TimelineSettings（SleepMinutes / MinSegmentMinutes / MergeGapMinutes / UseNewRules）。MovedMeters 已改为读设置，但系统层 minDistance 在服务注册时定死，需重启服务才完全生效。" vertex="1">
+          <mxGeometry height="70" width="1200" x="70" y="1560" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-0" edge="1" parent="1" source="ts-s1" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-1" edge="1" parent="1" source="ts-s2" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-2" edge="1" parent="1" source="ts-s3" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-3" edge="1" parent="1" source="ts-s4" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-4" edge="1" parent="1" source="ts-s5" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-5" edge="1" parent="1" source="ts-s6" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-entry">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-6" edge="1" parent="1" source="ts-entry" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-paused">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-7" edge="1" parent="1" source="ts-paused" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-return" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-8" edge="1" parent="1" source="ts-paused" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-debounce" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-9" edge="1" parent="1" source="ts-debounce" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-buffer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-10" edge="1" parent="1" source="ts-buffer" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-break-chk">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-11" edge="1" parent="1" source="ts-break-chk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-break" value="是">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-12" edge="1" parent="1" source="ts-break-chk" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-switch" value="否">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-13" edge="1" parent="1" source="ts-switch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-screen">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-14" edge="1" parent="1" source="ts-switch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-off">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-15" edge="1" parent="1" source="ts-switch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-app">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-16" edge="1" parent="1" source="ts-switch" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#888780;dashed=1;" target="ts-feature" value="特征信号">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-17" edge="1" parent="1" source="ts-screen" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-pending">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="225" y="940" />
+              <mxPoint x="835" y="940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-18" edge="1" parent="1" source="ts-off" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-pending">
+          <mxGeometry relative="1" as="geometry">
+            <Array as="points">
+              <mxPoint x="535" y="940" />
+              <mxPoint x="835" y="940" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-19" edge="1" parent="1" source="ts-app" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-pending">
+          <mxGeometry relative="1" x="-0.0286" as="geometry">
+            <Array as="points">
+              <mxPoint x="840" y="925" />
+              <mxPoint x="835" y="925" />
+            </Array>
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="edge-20" edge="1" parent="1" source="ts-pending" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-idle" value="是 + 家 Wi-Fi">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-21" edge="1" parent="1" source="ts-idle" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-idle-timer">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-22" edge="1" parent="1" source="ts-idle" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-idle-break">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-23" edge="1" parent="1" source="ts-pending" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-close" value="其它场景">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-24" edge="1" parent="1" source="ts-break" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#888780;dashed=1;" target="ts-close" value="锁外收口">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-25" edge="1" parent="1" source="ts-idle-timer" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-close" value="sleep_idle">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-26" edge="1" parent="1" source="ts-idle-break" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-close">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-27" edge="1" parent="1" source="ts-close" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-drop">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-28" edge="1" parent="1" source="ts-drop" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-extract">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-29" edge="1" parent="1" source="ts-extract" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-label">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-30" edge="1" parent="1" source="ts-label" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-merge">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="edge-31" edge="1" parent="1" source="ts-merge" style="edgeStyle=orthogonalEdgeStyle;rounded=1;orthogonalLoop=1;jettySize=auto;html=1;endArrow=block;endFill=1;strokeWidth=1.5;fontSize=11;labelBackgroundColor=#FFFFFF;strokeColor=#5F5E5A;" target="ts-save">
+          <mxGeometry relative="1" as="geometry" />
         </mxCell>
       </root>
     </mxGraphModel>

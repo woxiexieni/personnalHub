@@ -5,6 +5,7 @@ using Android.Content.PM;
 using Android.Net;
 using Android.OS;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -15,7 +16,7 @@ namespace PersonalHub.Client
     ///   1. 屏幕亮灭 / 解锁 —— 动态注册的广播接收器（SCREEN_ON/OFF 自 API 8 起
     ///      就不允许静态注册，只能在运行中的服务里注册）；
     ///   2. 网络切换 —— RegisterDefaultNetworkCallback，只当"段内特征"记录；
-    ///   3. 前台应用 —— UsageStatsManager 每 15 分钟查一次最近的前台应用
+    ///   3. 前台应用 —— UsageStatsManager 每分钟消费全部前台切换事件
     ///      （需要"使用情况访问权限"，由 SegmentServiceHelper 领用户去开）。
     ///
     /// 前台服务类型 = specialUse + location（R14.5：读 Wi-Fi SSID 要求 app 持有精确定位
@@ -38,7 +39,10 @@ namespace PersonalHub.Client
     {
         private const int NotificationId = 1002;
         private const string ChannelId = "segment_service";
-        private const long UsageTickMs = 15 * 60_000L;
+        // UsageEvents 查询本身很轻。1 分钟一次是为了拿到 App 切换的真实时间点；
+        // 15 分钟只取最后一个包名，等于把中间发生的一切都丢了。
+        private const long UsageTickMs = 60_000L;
+        private const long UsageLookbackMs = 30 * 60_000L;
 
         private ScreenStateReceiver? _screenReceiver;
         private NetworkProbe? _netCallback;
@@ -46,6 +50,9 @@ namespace PersonalHub.Client
         private Java.Lang.Runnable? _usageTick;
         private bool _screenRegistered;
         private bool _netRegistered;
+        private long _lastUsagePollAt;
+        private string _lastForegroundPkg = string.Empty;
+        private bool _screenInteractive;
 
         public override void OnCreate()
         {
@@ -54,10 +61,29 @@ namespace PersonalHub.Client
             // 各信号独立兜底：缺哪个少哪个，互不拖垮
             try { RegisterScreenReceiver(); } catch { }
             try { RegisterNetProbe(); } catch { }
+            try { SeedInteractiveState(); } catch { }
             try { StartUsageLoop(); } catch { }
             try { RegisterMotionLoop(); } catch { }
             try { ProbeWifiOnce(); } catch { }
             try { RegisterPassiveLocation(); } catch { }
+        }
+
+        /// <summary>
+        /// 服务可能在用户已经亮屏使用时才启动（重开 app、系统重启服务）。
+        /// 不补这一针，状态机要等到下一次灭屏/解锁才可能开段。
+        /// </summary>
+        private void SeedInteractiveState()
+        {
+            try
+            {
+                var pm = GetSystemService(Context.PowerService) as PowerManager;
+                _screenInteractive = pm?.IsInteractive == true;
+                if (!_screenInteractive) return;
+                SegmentCapture.HandleSignal(
+                    SegmentCapture.SigScreenOn,
+                    Java.Lang.JavaSystem.CurrentTimeMillis());
+            }
+            catch { }
         }
 
         public override StartCommandResult OnStartCommand(Intent? intent, StartCommandFlags flags, int startId)
@@ -205,7 +231,7 @@ namespace PersonalHub.Client
 
         private void RegisterScreenReceiver()
         {
-            _screenReceiver = new ScreenStateReceiver();
+            _screenReceiver = new ScreenStateReceiver(this);
             var filter = new IntentFilter();
             filter.AddAction(Intent.ActionScreenOn);
             filter.AddAction(Intent.ActionScreenOff);
@@ -227,18 +253,25 @@ namespace PersonalHub.Client
 
         private sealed class ScreenStateReceiver : BroadcastReceiver
         {
+            private readonly SegmentForegroundService _owner;
+
+            public ScreenStateReceiver(SegmentForegroundService owner) => _owner = owner;
+
             public override void OnReceive(Context? context, Intent? intent)
             {
                 long now = Java.Lang.JavaSystem.CurrentTimeMillis();
                 switch (intent?.Action)
                 {
                     case Intent.ActionScreenOn:
+                        _owner._screenInteractive = true;
                         SegmentCapture.HandleSignal(SegmentCapture.SigScreenOn, now);
                         break;
                     case Intent.ActionScreenOff:
+                        _owner._screenInteractive = false;
                         SegmentCapture.HandleSignal(SegmentCapture.SigScreenOff, now);
                         break;
                     case Intent.ActionUserPresent:
+                        _owner._screenInteractive = true;
                         SegmentCapture.HandleSignal(SegmentCapture.SigUnlock, now);
                         break;
                 }
@@ -285,7 +318,7 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
-        // 3) 前台应用采样（15 分钟一次，最近的前台包名）
+        // 3) 前台应用采样（1 分钟一次，消费窗口内全部前台切换）
         // ============================================================
 
         private void StartUsageLoop()
@@ -296,25 +329,27 @@ namespace PersonalHub.Client
                 PollUsageOnce();
                 _handler!.PostDelayed(_usageTick!, UsageTickMs);
             });
-            _handler.PostDelayed(_usageTick, UsageTickMs);
+            _handler.Post(_usageTick);
         }
 
         private void PollUsageOnce()
         {
             try
             {
+                // 灭屏时不轮询，也不补 App 心跳；否则会把“黑屏放着”变成一段凭空的使用。
+                if (!_screenInteractive) return;
                 if (!SegmentServiceHelper.HasUsageAccess()) return;
 
                 var usm = GetSystemService(Context.UsageStatsService) as UsageStatsManager;
                 if (usm is null) return;
 
                 long end = Java.Lang.JavaSystem.CurrentTimeMillis();
-                long begin = end - UsageTickMs;
+                long begin = _lastUsagePollAt > 0
+                    ? Math.Max(_lastUsagePollAt, end - UsageLookbackMs)
+                    : end - UsageLookbackMs;
                 var events = usm.QueryEvents(begin, end);
 
                 var ev = new UsageEvents.Event();
-                string? pkg = null;
-                long at = 0;
 
                 while (events.HasNextEvent)
                 {
@@ -322,14 +357,21 @@ namespace PersonalHub.Client
                     // 1 = MOVE_TO_FOREGROUND（API <29）/ ACTIVITY_RESUMED（API 29+），同值兼容
                     if ((int)ev.EventType == 1)
                     {
-                        pkg = ev.PackageName;
-                        at = ev.TimeStamp;
+                        string? pkg = ev.PackageName;
+                        if (string.IsNullOrEmpty(pkg)) continue;
+
+                        _lastForegroundPkg = pkg;
+                        SegmentCapture.HandleSignal(SegmentCapture.SigApp, ev.TimeStamp, pkg);
                     }
                 }
 
-                if (!string.IsNullOrEmpty(pkg))
+                _lastUsagePollAt = end;
+
+                // 同一个 App 可能一直不产生新的前台事件。每分钟补一针心跳，
+                // 让“候选目的持续了多久”能被确认，而不是只在用户切 App 时才醒。
+                if (!string.IsNullOrEmpty(_lastForegroundPkg))
                 {
-                    SegmentCapture.HandleSignal(SegmentCapture.SigApp, at, pkg);
+                    SegmentCapture.HandleSignal(SegmentCapture.SigApp, end, _lastForegroundPkg);
                 }
             }
             catch { /* 没授权 / 系统限制 —— 这一拍放弃，下一拍再试 */ }
@@ -457,7 +499,10 @@ namespace PersonalHub.Client
         //   PassiveProvider = 别的 app 请求定位时系统顺路分发的修复点，本 app 零额外耗电；
         //   状态变化才上报（static → moved 各一次），不刷缓冲。
 
-        private const float MovedMeters = 80f;
+        // R31：不再写死 80 米，直接读时间线设置页的「移动判定距离」。
+        // 注意系统层的 minDistance 在注册监听时定死，改完设置要等服务重启才完全生效；
+        // 状态判定（下面的 OnLocationChanged）每次都读最新值。
+        private static float MovedMeters => TimelineSettings.MovedMeters;
 
         private Android.Locations.LocationManager? _locMgr;
         private PassiveLocationListener? _locListener;
