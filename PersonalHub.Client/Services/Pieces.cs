@@ -1,4 +1,5 @@
 using System.Text.Json;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -154,8 +155,8 @@ namespace PersonalHub.Client.Services
     /// </summary>
     public sealed class PieceSettings
     {
-        private const string Key = "ph.pieces.v1";
-        private const string LastDurationKey = "ph.pieces.lastDuration.";
+        private const string Key = SysConfigParam.Keys.Pieces;
+        private const string LastDurationKey = SysConfigParam.Keys.PiecesLastDurationPrefix;
 
         private State _state;
 
@@ -417,7 +418,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                var json = Preferences.Default.Get(Key, string.Empty);
+                var json = SysConfigParam.Get(Key, string.Empty);
                 if (string.IsNullOrWhiteSpace(json)) return new State();
 
                 var state = JsonSerializer.Deserialize<State>(json) ?? new State();
@@ -444,7 +445,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                Preferences.Default.Set(Key, JsonSerializer.Serialize(_state));
+                SysConfigParam.Set(Key, JsonSerializer.Serialize(_state));
             }
             catch
             {

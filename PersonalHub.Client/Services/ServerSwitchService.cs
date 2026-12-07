@@ -1,4 +1,5 @@
 using PersonalHub.Client.Data;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -23,7 +24,7 @@ namespace PersonalHub.Client.Services
     /// </summary>
     public sealed class ServerSwitchService
     {
-        private const string ServerIdKey = "ph.sync.lastServerId";
+        private const string ServerIdKey = SysConfigParam.Keys.ServerId;
 
         private readonly ServerConnection _conn;
         private readonly LocalRecordStore<LocalRecord> _records;
@@ -92,7 +93,7 @@ namespace PersonalHub.Client.Services
 
             try
             {
-                string last = Preferences.Default.Get(ServerIdKey, string.Empty);
+                string last = SysConfigParam.Get(ServerIdKey, string.Empty);
 
                 if (!string.IsNullOrEmpty(last) && last != current)
                 {
@@ -111,7 +112,7 @@ namespace PersonalHub.Client.Services
                 }
 
                 // 无论是否标记，都把当前身份记为基线（首次运行只记基线、不动数据）
-                Preferences.Default.Set(ServerIdKey, current);
+                SysConfigParam.Set(ServerIdKey, current);
             }
             catch
             {

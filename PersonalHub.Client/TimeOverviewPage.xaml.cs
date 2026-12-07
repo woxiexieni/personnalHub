@@ -1,6 +1,7 @@
 using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 using Microsoft.Maui.Layouts;
 using Microsoft.Maui.Controls.Shapes;
 
@@ -669,8 +670,8 @@ namespace PersonalHub.Client
         /// <summary>日视图形态："axis" 时间轴 / "list" 时间流列表，记在 Preferences，下次打开保持。</summary>
         private string DayMode
         {
-            get => Microsoft.Maui.Storage.Preferences.Get("cal_day_mode", "axis");
-            set => Microsoft.Maui.Storage.Preferences.Set("cal_day_mode", value);
+            get => SysConfigParam.Get(SysConfigParam.Keys.CalendarMode, SysConfigParam.Defaults.CalendarMode);
+            set => SysConfigParam.Set(SysConfigParam.Keys.CalendarMode, value);
         }
 
         private async Task RenderCalendarAsync()

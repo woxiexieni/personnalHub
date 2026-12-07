@@ -2,6 +2,7 @@
 using Android.Content.PM;
 using Android.OS;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -22,7 +23,7 @@ namespace PersonalHub.Client
 
             try
             {
-                if (Preferences.Default.Get("ph.segment.enabled", true)
+                if (SysConfigParam.Get(SysConfigParam.Keys.SegmentEnabled, SysConfigParam.Defaults.SegmentEnabled)
                     && SegmentServiceHelper.HasUsageAccess())
                 {
                     SegmentServiceHelper.EnsureStarted();

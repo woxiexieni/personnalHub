@@ -1,5 +1,6 @@
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -24,6 +25,7 @@ namespace PersonalHub.Client
         private readonly RecordSyncService<LocalProblem> _problemSync;
         private readonly LocalRecordStore<LocalPendingSegment> _segments;
         private readonly PieceSettings _pieces;
+        private readonly SysConfigParam _sysConfig;
 
         /// <summary>防止 OnAppearing 连续触发时叠起两次同步（同步器内部也有锁，这里只是少绕一圈）。</summary>
         private bool _syncing;
@@ -39,7 +41,8 @@ namespace PersonalHub.Client
             RecordSyncService<LocalBlock> blockSync,
             RecordSyncService<LocalProblem> problemSync,
             LocalRecordStore<LocalPendingSegment> segments,
-            PieceSettings pieces)
+            PieceSettings pieces,
+            SysConfigParam sysConfig)
         {
             InitializeComponent();
 
@@ -49,6 +52,7 @@ namespace PersonalHub.Client
             _problemSync = problemSync;
             _segments = segments;
             _pieces = pieces;
+            _sysConfig = sysConfig;
 
             // 目录只有几项、且是固定集合 → 用 BindableLayout 而不是 CollectionView。
             // （CollectionView 套在 ScrollView 里测量高度会出问题，这里根本不需要虚拟化。）
@@ -57,7 +61,7 @@ namespace PersonalHub.Client
         }
 
         private async void OnSettingsClicked(object? sender, EventArgs e)
-            => await Controls.SettingsSheet.ShowAsync(_segments, _pieces);
+            => await Controls.SettingsSheet.ShowAsync(_segments, _pieces, _sysConfig);
 
         protected override async void OnAppearing()
         {

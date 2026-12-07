@@ -2,6 +2,7 @@ using System.Diagnostics;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -32,8 +33,8 @@ namespace PersonalHub.Client.Services
         /// <summary>网段超过这么多台主机就退回 /24 扫，避免在 /16 这类大网上扫爆。</summary>
         private const int MaxHostsPerSubnet = 512;
 
-        /// <summary>上次探测成功地址的缓存键（存 host:port）。</summary>
-        private const string PrefKey = "server_address_last_ok";
+        /// <summary>上次探测成功地址的缓存键（存 host:port）。键名统一在 SysConfigParam.define 声明。</summary>
+        private const string PrefKey = SysConfigParam.Keys.ServerAddress;
 
         /// <summary>
         /// 探测并返回一个"端口可达"的服务端基地址（形如 http://192.168.11.168:5000）；找不到返回 null。
@@ -85,7 +86,7 @@ namespace PersonalHub.Client.Services
                 var host = url.Replace("http://", string.Empty);
                 var idx = host.LastIndexOf(':');
                 if (idx > 0) host = host.Substring(0, idx);
-                Preferences.Default.Set(PrefKey, $"{host}:{Port}");
+                SysConfigParam.Set(PrefKey, $"{host}:{Port}");
             }
             catch
             {
@@ -234,7 +235,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                var val = Preferences.Default.Get(PrefKey, string.Empty);
+                var val = SysConfigParam.Get(PrefKey, string.Empty);
                 if (string.IsNullOrWhiteSpace(val)) return null;
                 var idx = val.LastIndexOf(':');
                 return idx > 0 ? val.Substring(0, idx) : val;

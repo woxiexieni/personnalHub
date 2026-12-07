@@ -19,7 +19,8 @@ public partial class About : ContentPage
 
         LangPicker.ItemsSource = Enum.GetValues<SysConfigParam.LanguageType>()
             .ToArray();
-        LangPicker.SelectedItem = SysConfigParam.LanguageType.chinese;
+        // 下拉显示的是持久化的配置值（而不是写死 chinese），进页面就是上次选的语言
+        LangPicker.SelectedItem = _sysConfigParam.curLanguage;
 
         // 订阅放在赋值之后：避免构造时设 SelectedItem 就误触发回调
         LangPicker.SelectedItemChanged += OnLangChanged;
@@ -30,28 +31,9 @@ public partial class About : ContentPage
     {
         if (LangPicker.SelectedItem is not SysConfigParam.LanguageType picked) return;
 
-        languageExtention.instance.setCulture(typetoString(picked));
-
-        // 如果你的 SysConfigParam 实例是长期保存的,顺手更新它
+        // 一处写配置（setter 自动落盘），一处处渲染，两边用同一个转换函数
         _sysConfigParam.curLanguage = picked;
-    }
-
-    public static string typetoString(SysConfigParam.LanguageType type)
-    {
-        string str = string.Empty;
-        switch (type)
-        {
-            case SysConfigParam.LanguageType.chinese:
-
-                str = "zh-CN";
-                break;
-            case SysConfigParam.LanguageType.english:
-                str = "en";
-                break;
-            default:
-                break;
-        }
-        return str;
+        languageExtention.instance.setCulture(SysConfigParam.ToCultureCode(picked));
     }
 
 

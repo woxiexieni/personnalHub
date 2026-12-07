@@ -1,5 +1,6 @@
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -40,7 +41,7 @@ namespace PersonalHub.Client.Services
     /// <summary>规则库的读写与匹配。所有公开方法都加锁 —— 监听服务在后台线程调 TryMatch，设置页在 UI 线程写。</summary>
     public static class PaymentRules
     {
-        private const string StoreKey = "ph.payment.rules.v1";
+        private const string StoreKey = SysConfigParam.Keys.PaymentRules;
 
         private static readonly object Gate = new();
         private static List<PaymentRule>? _cache;
@@ -233,7 +234,7 @@ namespace PersonalHub.Client.Services
             lock (Gate)
             {
                 _cache = new List<PaymentRule>();
-                Preferences.Default.Set(StoreKey, "[]");
+                SysConfigParam.Set(StoreKey, "[]");
             }
         }
 
@@ -245,7 +246,7 @@ namespace PersonalHub.Client.Services
         {
             if (_cache is not null) return _cache;
 
-            string raw = Preferences.Default.Get(StoreKey, string.Empty);
+            string raw = SysConfigParam.Get(StoreKey, string.Empty);
             if (string.IsNullOrWhiteSpace(raw))
             {
                 _cache = new List<PaymentRule>();
@@ -267,7 +268,7 @@ namespace PersonalHub.Client.Services
         private static void Save(List<PaymentRule> rules)
         {
             _cache = rules;
-            Preferences.Default.Set(StoreKey, JsonSerializer.Serialize(rules));
+            SysConfigParam.Set(StoreKey, JsonSerializer.Serialize(rules));
         }
 
         private static PaymentRule Clone(PaymentRule r) => new()

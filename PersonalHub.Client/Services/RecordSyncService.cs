@@ -1,4 +1,5 @@
 using PersonalHub.Client.Data;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -45,7 +46,7 @@ namespace PersonalHub.Client.Services
     {
         /// <summary>上一次同步时间的偏好项键名。**按记录类型分开存**，
         /// 否则账单同步完会把事件的"最后同步时间"也一起盖掉。</summary>
-        private static readonly string LastSyncKey = $"ph.lastSyncAtMs.{typeof(T).Name}";
+        private static readonly string LastSyncKey = SysConfigParam.Keys.LastSyncPrefix + typeof(T).Name;
 
         private readonly LocalRecordStore<T> _store;
         private readonly ServerConnection _conn;
@@ -64,8 +65,8 @@ namespace PersonalHub.Client.Services
         /// <summary>上一次同步成功的时间（Unix 毫秒），0 = 从未同步。</summary>
         public long LastSyncAtMs
         {
-            get => Preferences.Default.Get(LastSyncKey, 0L);
-            private set => Preferences.Default.Set(LastSyncKey, value);
+            get => SysConfigParam.Get(LastSyncKey, 0L);
+            private set => SysConfigParam.Set(LastSyncKey, value);
         }
 
         /// <summary>这一类记录在界面上的名字（"账单"/"事件"）。</summary>

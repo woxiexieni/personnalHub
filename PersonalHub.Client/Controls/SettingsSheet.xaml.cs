@@ -19,18 +19,21 @@ namespace PersonalHub.Client.Controls
         private static bool _open;
         private readonly LocalRecordStore<LocalPendingSegment>? _segments;
         private readonly PieceSettings? _pieces;
-        private SysConfigParam SysConfigParam { get; set; } = new SysConfigParam();
+        private readonly SysConfigParam _sysConfig;
 
         public static async Task ShowAsync(
             LocalRecordStore<LocalPendingSegment>? segments = null,
-            PieceSettings? pieces = null)
+            PieceSettings? pieces = null,
+            SysConfigParam? sysConfig = null)
         {
             if (_open) return;
             _open = true;
             try
             {
+                // config 由调用方（DI 单例）传进来；万一没传就 new 一个兜底，
+                // 保证老调用点不会崩，但那种情况下语言不会持久化。
                 await Shell.Current.Navigation.PushModalAsync(
-                    new SettingsSheet(segments, pieces), true);
+                    new SettingsSheet(segments, pieces, sysConfig ?? new SysConfigParam()), true);
             }
             catch
             {
@@ -38,15 +41,13 @@ namespace PersonalHub.Client.Controls
             }
         }
 
-        private SettingsSheet(LocalRecordStore<LocalPendingSegment>? segments, PieceSettings? pieces)
+        private SettingsSheet(LocalRecordStore<LocalPendingSegment>? segments, PieceSettings? pieces, SysConfigParam sysConfig)
         {
             InitializeComponent();
 
             _segments = segments;
             _pieces = pieces;
-            // 必须先创建，否则点"关于"把它传给 About，About 里访问
-            // _sysConfigParam.curLanguage 时会 NullReferenceException
-            SysConfigParam = new SysConfigParam();
+            _sysConfig = sysConfig;
             BindingContext = languageExtention.instance;
         }
 
@@ -62,7 +63,7 @@ namespace PersonalHub.Client.Controls
 
         private async void OnAboutClicked(object? sender, EventArgs e)
         {
-            await Shell.Current.Navigation.PushAsync(new About(SysConfigParam),true);
+            await Shell.Current.Navigation.PushAsync(new About(_sysConfig),true);
         } 
 
 
