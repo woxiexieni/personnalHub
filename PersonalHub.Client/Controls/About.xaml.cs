@@ -1,6 +1,7 @@
 
 using PersonalHub.Client.common.Helper;
 using PersonalHub.Client.common.SysSet;
+using System.Linq;
 
 
 namespace PersonalHub.Client.Controls;
@@ -8,21 +9,50 @@ namespace PersonalHub.Client.Controls;
 
 public partial class About : ContentPage
 {
-	public About()
+
+    public SysConfigParam _sysConfigParam;
+
+    public About(SysConfigParam sysConfigParam)
 	{
+        _sysConfigParam = sysConfigParam;
 		InitializeComponent();
-        LanguagePicker.SelectedIndex =
-        languageExtention.instance.culture.Name.StartsWith("en") ? 1 : 0;
+
+        LangPicker.ItemsSource = Enum.GetValues<SysConfigParam.LanguageType>()
+            .ToArray();
+        LangPicker.SelectedItem = SysConfigParam.LanguageType.chinese;
+
+        // 订阅放在赋值之后：避免构造时设 SelectedItem 就误触发回调
+        LangPicker.SelectedItemChanged += OnLangChanged;
 
     }
 
-    private void OnLanguagePicked(object? sender, EventArgs e)
+    private void OnLangChanged(object? sender, EventArgs e)
     {
-        var picker = (Picker)sender!;
-        if (picker.SelectedIndex < 0) return;  
+        if (LangPicker.SelectedItem is not SysConfigParam.LanguageType picked) return;
 
-      
-        string code = picker.SelectedIndex == 1 ? "en" : "zh-CN";
-        languageExtention.instance.setCulture(code);
+        languageExtention.instance.setCulture(typetoString(picked));
+
+        // 如果你的 SysConfigParam 实例是长期保存的,顺手更新它
+        _sysConfigParam.curLanguage = picked;
     }
+
+    public static string typetoString(SysConfigParam.LanguageType type)
+    {
+        string str = string.Empty;
+        switch (type)
+        {
+            case SysConfigParam.LanguageType.chinese:
+
+                str = "zh-CN";
+                break;
+            case SysConfigParam.LanguageType.english:
+                str = "en";
+                break;
+            default:
+                break;
+        }
+        return str;
+    }
+
+
 }

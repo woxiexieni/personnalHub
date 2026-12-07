@@ -54,10 +54,9 @@ namespace PersonalHub.Client.common.Helper
             // CurrentUICulture，这里一起设，免得界面两套语言混着显示。
             CultureInfo.CurrentUICulture = _culturesCulture;
 
-            // WPF 的写法：索引器绑定靠 "Item[]" 这个属性名收到通知后重取
-            OnNotifyValueChanged("Item[]");
-            // 另有 {Binding culture.Name} 绑在设置面板的语言按钮上，
-            // 它的 Path 首段是 culture → 得单独通知这一个属性名才会刷新。
+            //之前是 OnNotifyValueChanged("Item[]");不能实现同步
+            OnNotifyValueChanged(null);
+            // culture.Name 的绑定也一并刷新（null 其实已覆盖，保留无妨）
             OnNotifyValueChanged(nameof(culture));
         }
         public event PropertyChangedEventHandler? PropertyChanged;

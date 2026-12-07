@@ -2,7 +2,9 @@
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              x:Class="PersonalHub.Client.Controls.About"
+             xmlns:ctrl="clr-namespace:PersonalHub.Client.Controls"
              xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
+             
              Title="About">
 
     <Border Background="#FFFFFF" StrokeThickness="0" Padding="12.4">
@@ -11,23 +13,18 @@
         </Border.StrokeShape>
 
             <VerticalStackLayout Spacing="0">
-                <Grid ColumnDefinitions="Auto,*" HeightRequest="54" ColumnSpacing="12">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <Label Grid.Column="0"
                     Text ="{Binding [languageSetting],Source={x:Static helper:languageExtention.instance}}"
                            FontSize="16" 
                            TextColor="#534AB7"
-                           VerticalOptions="Center"/>
-                <Picker Grid.Column="1"
-                 x:Name="LanguagePicker"
-                Title= "{Binding [languageChoose],Source={x:Static helper:languageExtention.instance}}"
-                SelectedIndexChanged="OnLanguagePicked"
-                FontSize="16" 
-                VerticalOptions="Center">
-                    <Picker.Items>
-                        <x:String>简体中文</x:String>
-                        <x:String>English</x:String>
-                    </Picker.Items>
-                </Picker>
+                           VerticalOptions="Start"
+                           Margin="0,14,0,0"/>
+                    
+                <ctrl:AnchoredPicker x:Name="LangPicker"
+                     Grid.Column="1"
+                     VerticalOptions="Center" />
+
             </Grid>
                 
                 <!-- 行间分隔线：从文字位置起，不顶到左边缘 -->

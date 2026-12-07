@@ -11,7 +11,6 @@ namespace PersonalHub.Client.common.SysSet
     {
         public  enum LanguageType
         { 
-            undefine = -1,
             chinese = 1,
             english = 2,
         

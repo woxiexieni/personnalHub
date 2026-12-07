@@ -68,6 +68,15 @@ namespace PersonalHub.Client.common.Resource {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 点击切换.
+        /// </summary>
+        internal static string ClickChange {
+            get {
+                return ResourceManager.GetString("ClickChange", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to 选择语言.
         /// </summary>
         internal static string languageChoose {

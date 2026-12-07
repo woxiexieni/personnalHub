@@ -1,6 +1,7 @@
 
 using System.Collections;
 using System.Globalization;
+using System.Linq;
 
 namespace PersonalHub.Client.Controls;
 
@@ -24,7 +25,13 @@ public partial class AnchoredPicker : ContentView
 
     public static readonly BindableProperty ItemsSourceProperty =
     BindableProperty.Create(
-        nameof(ItemsSource), typeof(IList), typeof(AnchoredPicker), null);
+        nameof(ItemsSource), typeof(IList), typeof(AnchoredPicker), null,
+        propertyChanged: OnItemsSourceChanged);
+
+    // ItemsSource 一被设置,直接喂给内部 CollectionView,不走 XAML 绑定
+    // (模板/命名作用域那段绑定不稳,直接赋值最可靠)
+    private static void OnItemsSourceChanged(BindableObject b, object oldV, object newV)
+        => ((AnchoredPicker)b).List.ItemsSource = (IList)newV;
 
     public static readonly BindableProperty SelectedItemProperty =
      BindableProperty.Create(
@@ -47,8 +54,14 @@ public partial class AnchoredPicker : ContentView
 
     private void OnSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (e.CurrentSelection.Count > 0)
-            Popup.IsVisible = false;
+        if (e.CurrentSelection.FirstOrDefault() is not object picked) return;
+
+        // 显式写回 SelectedItem,确保 Outside 订阅的 SelectedItemChanged 一定触发
+        // (不依赖 TwoWay 回写的时序 —— 浮层一收起,CollectionView 的选中态可能被重置)
+        if (!Equals(SelectedItem, picked))
+            SelectedItem = picked;
+
+        Popup.IsVisible = false;
     }
 
     public AnchoredPicker()

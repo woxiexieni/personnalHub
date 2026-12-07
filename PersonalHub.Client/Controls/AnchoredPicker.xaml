@@ -14,7 +14,7 @@
         <!--卡片1-->
         <Border Grid.Row="0"
         Background="White"
-        Stroke="Grey"
+        Stroke="Gray"
         StrokeThickness="1"
         Padding="14,10" >
             <Border.StrokeShape>
@@ -44,36 +44,25 @@
         <Border x:Name="Popup" Grid.Row="1"
                 IsVisible="False"
                 Background="White"
-                Stroke="Grey"
+                Stroke="Gray"
                 StrokeThickness="1"
                 Padding="6">
             <Border.StrokeShape>
                 <RoundRectangle CornerRadius="10"/>
             </Border.StrokeShape>
             <CollectionView x:Name="List"
-                            ItemsSource="{Binding ItemsSource ,Source={x:Reference Root}}"
                             SelectedItem="{Binding SelectedItem,Source={x:Reference Root},Mode=TwoWay}"
                             SelectionMode="Single"
-                            SelectionChanged="OnSelectChanged"
+                            SelectionChanged="OnSelectionChanged"
                             HeightRequest="120">
-
                 <CollectionView.ItemTemplate>
-
                     <DataTemplate>
-                        <Grid ColumnDefinitions="*,Auto" Padding="12,10">
-                            <Label Grid.Column="0" Text="{Binding .}"
-                        TextColor="#2C2C2A" FontSize="14"
-                        VerticalOptions="Center" />
-                            <Label Grid.Column="1" Text="?"
-                        TextColor="#4CAF50" FontSize="14"
-                        VerticalOptions="Center">
-                                <Label.IsVisible>
-                                    <MultiBinding Converter="{StaticResource Eq}">
-                                        <Binding Path="." />
-                                        <Binding Path="SelectedItem" Source="{x:Reference Root}" />
-                                    </MultiBinding>
-                                </Label.IsVisible>
-                            </Label>
+                        <Grid RowDefinitions="Auto,Auto" Padding="12,10">
+                            <Label Grid.Row="0" Text="{Binding .}"
+                                   TextColor="#2C2C2A" FontSize="14"
+                                   VerticalOptions="Center" />
+                            <!--分割线：DataTemplate 只能有一个根元素，必须放进 Grid 里-->
+                            <BoxView Grid.Row="1" HeightRequest="1" Color="Grey" Margin="0,6,0,0"/>
                         </Grid>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>

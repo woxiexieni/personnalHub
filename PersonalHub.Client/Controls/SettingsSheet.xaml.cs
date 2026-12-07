@@ -1,4 +1,5 @@
 using PersonalHub.Client.common.Helper;
+using PersonalHub.Client.common.SysSet;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 
@@ -18,6 +19,7 @@ namespace PersonalHub.Client.Controls
         private static bool _open;
         private readonly LocalRecordStore<LocalPendingSegment>? _segments;
         private readonly PieceSettings? _pieces;
+        private SysConfigParam SysConfigParam { get; set; } = new SysConfigParam();
 
         public static async Task ShowAsync(
             LocalRecordStore<LocalPendingSegment>? segments = null,
@@ -42,6 +44,9 @@ namespace PersonalHub.Client.Controls
 
             _segments = segments;
             _pieces = pieces;
+            // 必须先创建，否则点"关于"把它传给 About，About 里访问
+            // _sysConfigParam.curLanguage 时会 NullReferenceException
+            SysConfigParam = new SysConfigParam();
             BindingContext = languageExtention.instance;
         }
 
@@ -57,23 +62,9 @@ namespace PersonalHub.Client.Controls
 
         private async void OnAboutClicked(object? sender, EventArgs e)
         {
-            await Shell.Current.Navigation.PushAsync(new About(),true);
+            await Shell.Current.Navigation.PushAsync(new About(SysConfigParam),true);
         } 
 
-        /// <summary>
-        /// 语言切换：改单例的 culture + 线程 CurrentUICulture，两个通知各自负责：
-        ///   "Item[]"   → XAML / code-behind 里的 {Binding [key]} 索引器绑定重取
-        ///   "culture"  → 面板上那个 {Binding culture.Name} 按钮文字刷新
-        /// </summary>
-        private async void OnAbout11Clicked(object? sender, EventArgs e)
-        {
-            string pick = await DisplayActionSheet(
-                "语言 / Language", "取消", null, "简体中文 (zh-CN)", "English (en)");
-            if (pick == "取消") return;
-
-            string code = pick.StartsWith("English", StringComparison.Ordinal) ? "en" : "zh-CN";
-            languageExtention.instance.setCulture(code);
-        }
 
         private async Task OpenTimelineAsync()
         {

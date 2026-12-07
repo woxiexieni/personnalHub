@@ -1,9 +1,6 @@
 ﻿
 using System;
-using System.Collections.Generic;
-using System.Linq;
-using System.Text;
-using System.Threading.Tasks;
+using System.Text.Json;
 
 namespace PersonalHub.Client.common.SysSet
 {
@@ -12,6 +9,8 @@ namespace PersonalHub.Client.common.SysSet
     public partial class SysConfigParam
     {
         public SysConfigParam.LanguageType curLanguage = SysConfigParam.LanguageType.chinese;
+
+        
 
 
     }
