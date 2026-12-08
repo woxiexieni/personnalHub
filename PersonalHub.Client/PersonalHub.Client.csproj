@@ -118,13 +118,16 @@
 
 		<!-- Images -->
 		<MauiImage Include="Resources\Images\*" />
-		<MauiImage Update="Resources\Images\dotnet_bot.png" Resize="True" BaseSize="300,185" />
 
 		<!-- Custom Fonts -->
 		<MauiFont Include="Resources\Fonts\*" />
 
 		<!-- Raw Assets (also remove the "Resources\Raw" prefix) -->
 		<MauiAsset Include="Resources\Raw\**" LogicalName="%(RecursiveDir)%(Filename)%(Extension)" />
+	</ItemGroup>
+
+	<ItemGroup>
+	  <MauiImage Remove="Resources\Images\dotnet_bot.png" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -135,6 +138,8 @@
 	  <None Remove="hs_err_pid31088.log" />
 	  <None Remove="hs_err_pid31808.log" />
 	  <None Remove="hs_err_pid37348.log" />
+	  <None Remove="hs_err_pid38652.log" />
+	  <None Remove="hs_err_pid38908.log" />
 	</ItemGroup>
 
 	<ItemGroup>
@@ -204,9 +209,9 @@
 		<ItemGroup>
 			<_PhResGen Include="@(Compile)" Condition="'%(Filename)%(Extension)' == 'Resource.Generated.cs'" />
 		</ItemGroup>
-		<ItemGroup Condition="'@(_PhResGen->Count())' == '2'">
+		<ItemGroup Condition="'@(_PhResGen-&gt;Count())' == '2'">
 			<Compile Remove="@(_PhResGen)" />
-			<Compile Include="@(_PhResGen->Distinct())" />
+			<Compile Include="@(_PhResGen-&gt;Distinct())" />
 		</ItemGroup>
 	</Target>
 	<ItemGroup>
@@ -224,17 +229,24 @@
 		<!-- 离线优先：本地账单库。自带 SQLitePCLRaw.bundle_green，Windows/Android 均可用。 -->
 		
 	</ItemGroup>
+	<ItemGroup>
+	  <MauiImage Update="Resources\Images\2b8a50901b2b6c27.png">
+	    <CopyToOutputDirectory> </CopyToOutputDirectory>
+	  </MauiImage>
+	</ItemGroup>
+	<ItemGroup>
+	  <MauiXaml Update="Controls\About.xaml">
+	    <Generator>MSBuild:Compile</Generator>
+	  </MauiXaml>
+	</ItemGroup>
 	<!--
-	  这里曾经有一段 Visual Studio 自动写回的旧配置：
-	      <Generator>ResXFileCodeGenerator</Generator>
-	      <LastGenOutput>Resource.Designer.cs</LastGenOutput>
-	  它排在 MSBuild:Compile 那段后面，Update 会覆盖前面的同名 metadata，
-	  于是 VS 保存 resx 时又跑自定义工具生成一份 Resource.Designer.cs，
-	  和 Resource.Generated.cs 里的 Resource 类撞成 CS0111 / CS0229 / CS0579。
-	  已删除，别再加回来。
-	-->
+	  R30：VS 的 resx 自定义工具（Generator + LastGenOutput）已移除。
+	  它在改 resx 时自动生成 Resource.Designer.cs，与 MSBuild 的
+	  Resource.Generated.cs 同名同类 → CS0111/CS0579/CS0229 一屏红。
+	  强类型类不再需要：languageExtention 直接 new ResourceManager 按字符串取值。
+	  MSBuild:Compile → Resource.Generated.cs 那套（第 169-203 行）保留，
+	  只在 dotnet build 时生成，VS 里不会自动冒出来。
 
-	<!--
 	  ===== MAUI-Windows 专属修复（CS0246 根因） =====
 	  Windows 目标的 XamlPreCompile 目标（由 PrepareResources 依赖）会在 BeforeCompile
 	  之前先编译一遍工程源码；而 Grpc.Tools 的 proto 代码生成任务默认挂在 BeforeCompile

@@ -1,4 +1,5 @@
 using PersonalHub.Client.Data;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -105,41 +106,42 @@ namespace PersonalHub.Client.Services
         // 因为 OnStartCommand 看到 Running == false 就直接 StopSelf）。
         // ============================================================
 
-        private const string PrefActive = "ph.pomodoro.active";
-        private const string PrefPiece = "ph.pomodoro.piece";
-        private const string PrefNote = "ph.pomodoro.note";
-        private const string PrefGoal = "ph.pomodoro.goal";
-        private const string PrefGoalStep = "ph.pomodoro.goalStep";
-        private const string PrefStepTitle = "ph.pomodoro.stepTitle";
-        private const string PrefMode = "ph.pomodoro.mode";
-        private const string PrefPlanned = "ph.pomodoro.planned";
-        private const string PrefStarted = "ph.pomodoro.started";
-        private const string PrefEnds = "ph.pomodoro.ends";
-        private const string PrefPaused = "ph.pomodoro.paused";
-        private const string PrefPausedAt = "ph.pomodoro.pausedAt";
-        private const string PrefPausedSum = "ph.pomodoro.pausedTotal";
-        private const string PrefRemaining = "ph.pomodoro.remaining";
+        // 键名统一在 SysConfigParam.define 声明（值不变，兼容进行中的会话）
+        private const string PrefActive = SysConfigParam.Keys.PomodoroActive;
+        private const string PrefPiece = SysConfigParam.Keys.PomodoroPiece;
+        private const string PrefNote = SysConfigParam.Keys.PomodoroNote;
+        private const string PrefGoal = SysConfigParam.Keys.PomodoroGoal;
+        private const string PrefGoalStep = SysConfigParam.Keys.PomodoroGoalStep;
+        private const string PrefStepTitle = SysConfigParam.Keys.PomodoroStepTitle;
+        private const string PrefMode = SysConfigParam.Keys.PomodoroMode;
+        private const string PrefPlanned = SysConfigParam.Keys.PomodoroPlanned;
+        private const string PrefStarted = SysConfigParam.Keys.PomodoroStarted;
+        private const string PrefEnds = SysConfigParam.Keys.PomodoroEnds;
+        private const string PrefPaused = SysConfigParam.Keys.PomodoroPaused;
+        private const string PrefPausedAt = SysConfigParam.Keys.PomodoroPausedAt;
+        private const string PrefPausedSum = SysConfigParam.Keys.PomodoroPausedTotal;
+        private const string PrefRemaining = SysConfigParam.Keys.PomodoroRemaining;
 
         private static void PersistSession()
         {
             try
             {
-                Preferences.Default.Set(PrefPiece, PieceCode);
-                Preferences.Default.Set(PrefNote, Note);
-                Preferences.Default.Set(PrefGoal, GoalId);
-                Preferences.Default.Set(PrefGoalStep, GoalStepId);
-                Preferences.Default.Set(PrefStepTitle, StepTitle);
-                Preferences.Default.Set(PrefMode, (int)Mode);
-                Preferences.Default.Set(PrefPlanned, PlannedMinutes);
-                Preferences.Default.Set(PrefStarted, StartedAtMs);
-                Preferences.Default.Set(PrefEnds, EndsAtMs);
-                Preferences.Default.Set(PrefPaused, PausedPhase);
-                Preferences.Default.Set(PrefPausedAt, _pauseStartedAtMs);
-                Preferences.Default.Set(PrefPausedSum, _pausedTotalMs);
-                Preferences.Default.Set(PrefRemaining, RemainingMs);
+                SysConfigParam.Set(PrefPiece, PieceCode);
+                SysConfigParam.Set(PrefNote, Note);
+                SysConfigParam.Set(PrefGoal, GoalId);
+                SysConfigParam.Set(PrefGoalStep, GoalStepId);
+                SysConfigParam.Set(PrefStepTitle, StepTitle);
+                SysConfigParam.Set(PrefMode, (int)Mode);
+                SysConfigParam.Set(PrefPlanned, PlannedMinutes);
+                SysConfigParam.Set(PrefStarted, StartedAtMs);
+                SysConfigParam.Set(PrefEnds, EndsAtMs);
+                SysConfigParam.Set(PrefPaused, PausedPhase);
+                SysConfigParam.Set(PrefPausedAt, _pauseStartedAtMs);
+                SysConfigParam.Set(PrefPausedSum, _pausedTotalMs);
+                SysConfigParam.Set(PrefRemaining, RemainingMs);
 
                 // active 最后写：上面任意一步挂了，也不会留下一个"有 active 但字段残缺"的会话
-                Preferences.Default.Set(PrefActive, true);
+                SysConfigParam.Set(PrefActive, true);
             }
             catch
             {
@@ -149,7 +151,7 @@ namespace PersonalHub.Client.Services
 
         private static void ClearSession()
         {
-            try { Preferences.Default.Set(PrefActive, false); } catch { }
+            try { SysConfigParam.Set(PrefActive, false); } catch { }
         }
 
         /// <summary>
@@ -162,13 +164,13 @@ namespace PersonalHub.Client.Services
 
             try
             {
-                if (!Preferences.Default.Get(PrefActive, false)) return false;
+                if (!SysConfigParam.Get(PrefActive, false)) return false;
 
-                string piece = Preferences.Default.Get(PrefPiece, string.Empty);
-                var mode = (PomodoroMode)Preferences.Default.Get(PrefMode, (int)PomodoroMode.Countdown);
-                int planned = Preferences.Default.Get(PrefPlanned, 0);
-                long started = Preferences.Default.Get(PrefStarted, 0L);
-                long ends = Preferences.Default.Get(PrefEnds, 0L);
+                string piece = SysConfigParam.Get(PrefPiece, string.Empty);
+                var mode = (PomodoroMode)SysConfigParam.Get(PrefMode, (int)PomodoroMode.Countdown);
+                int planned = SysConfigParam.Get(PrefPlanned, 0);
+                long started = SysConfigParam.Get(PrefStarted, 0L);
+                long ends = SysConfigParam.Get(PrefEnds, 0L);
 
                 bool validDuration = mode == PomodoroMode.Stopwatch ? planned == 0 : planned > 0 && ends > 0;
                 if (string.IsNullOrEmpty(piece) || started <= 0 || !validDuration)
@@ -178,23 +180,23 @@ namespace PersonalHub.Client.Services
                 }
 
                 PieceCode = piece;
-                Note = Preferences.Default.Get(PrefNote, string.Empty);
-                GoalId = Preferences.Default.Get(PrefGoal, string.Empty);
-                GoalStepId = Preferences.Default.Get(PrefGoalStep, string.Empty);
-                StepTitle = Preferences.Default.Get(PrefStepTitle, string.Empty);
+                Note = SysConfigParam.Get(PrefNote, string.Empty);
+                GoalId = SysConfigParam.Get(PrefGoal, string.Empty);
+                GoalStepId = SysConfigParam.Get(PrefGoalStep, string.Empty);
+                StepTitle = SysConfigParam.Get(PrefStepTitle, string.Empty);
                 Mode = mode;
                 PlannedMinutes = planned;
                 StartedAtMs = started;
                 EndsAtMs = ends;
-                PausedPhase = Preferences.Default.Get(PrefPaused, false);
-                _pauseStartedAtMs = PausedPhase ? Preferences.Default.Get(PrefPausedAt, 0L) : 0;
-                _pausedTotalMs = Math.Max(0, Preferences.Default.Get(PrefPausedSum, 0L));
+                PausedPhase = SysConfigParam.Get(PrefPaused, false);
+                _pauseStartedAtMs = PausedPhase ? SysConfigParam.Get(PrefPausedAt, 0L) : 0;
+                _pausedTotalMs = Math.Max(0, SysConfigParam.Get(PrefPausedSum, 0L));
                 _stopRequested = false;
 
                 long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                 RemainingMs = Mode == PomodoroMode.Countdown
                     ? (PausedPhase
-                        ? Math.Max(0, Preferences.Default.Get(PrefRemaining, 0L))
+                        ? Math.Max(0, SysConfigParam.Get(PrefRemaining, 0L))
                         : Math.Max(0, ends - now))
                     : 0;
                 ElapsedMs = Mode == PomodoroMode.Stopwatch

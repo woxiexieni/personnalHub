@@ -1,5 +1,6 @@
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -15,24 +16,27 @@ namespace PersonalHub.Client
         private readonly List<DirectoryItem> _items;
         private readonly LocalRecordStore<LocalPendingSegment> _segments;
         private readonly PieceSettings _pieces;
+        private readonly SysConfigParam _sysConfig;
 
         public OverviewHubPage(
             LocalRecordStore<LocalRecord> expenses,
             LocalRecordStore<LocalBlock> blocks,
             LocalRecordStore<LocalGoal> goals,
             LocalRecordStore<LocalPendingSegment> segments,
-            PieceSettings pieces)
+            PieceSettings pieces,
+            SysConfigParam sysConfig)
         {
             InitializeComponent();
 
             _segments = segments;
             _pieces = pieces;
+            _sysConfig = sysConfig;
             _items = OverviewCatalog.Build(expenses, blocks, goals);
             BindableLayout.SetItemsSource(ViewRows, _items);
         }
 
         private async void OnSettingsClicked(object? sender, EventArgs e)
-            => await Controls.SettingsSheet.ShowAsync(_segments, _pieces);
+            => await Controls.SettingsSheet.ShowAsync(_segments, _pieces, _sysConfig);
 
         protected override async void OnAppearing()
         {

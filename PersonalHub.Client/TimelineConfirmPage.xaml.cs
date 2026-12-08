@@ -12,8 +12,8 @@ namespace PersonalHub.Client
     ///   「记入」= 候选标签对，写正式时间块（StartedAt/EndedAt 是真值）；
     ///   「换片」= 猜错了，从 12 片里挑一个；
     ///   「忽略」= 不想要这段。
-    /// 关页时没处理的段**按候选自动入库并打「自动」标记** ——
-    /// 兜底路径必须存在，否则"没确认的段"会变成一种心理负担（确认疲劳的解药）。
+    /// R31 起改成**必须手动确认**：关页不再自动入库，没处理的段原样留着，
+    /// 下次进来还在。想批量入库就显式点「剩下的按候选全部入库」按钮。
     ///
     /// R17 三件事（需求 2026-11-27 当面拍板）：
     /// 1. **长按拖拽合并**：A 拖到 B 上 = A 并入 B，B 的标签说了算；
@@ -68,14 +68,8 @@ namespace PersonalHub.Client
             await LoadAsync();
         }
 
-        protected override async void OnDisappearing()
-        {
-            base.OnDisappearing();
-
-            // 兜底：没处理的段按候选自动入库（空候选的留着，下次手动挑）。
-            // 不弹任何提示 —— 自动入库本来就该是"无声的默认"。
-            await AutoApplyRemainingAsync();
-        }
+        // R31：关页不再自动入库。没处理的段保持 Status=0 留在库里，
+        // 下次进来照常显示 —— 入库只由用户显式点「记入」或「全部入库」触发。
 
         // ============================================================
         // 加载
@@ -692,15 +686,6 @@ namespace PersonalHub.Client
             }
 
             await LoadAsync();
-        }
-
-        /// <summary>关页兜底：没处理的按候选自动入库（空候选的保留待确认）。</summary>
-        private async Task AutoApplyRemainingAsync()
-        {
-            foreach (var seg in await PendingTargetsAsync())
-            {
-                await ApplySegmentAsync(seg, seg.PieceCode, confirmed: false);
-            }
         }
 
         /// <summary>兜底入库的对象：所有待确认段，排除已被并进别的卡的（它们跟着目标卡一起结清）。</summary>

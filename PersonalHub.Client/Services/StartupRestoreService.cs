@@ -1,3 +1,5 @@
+using PersonalHub.Client.common.SysSet;
+
 namespace PersonalHub.Client.Services
 {
     /// <summary>
@@ -19,7 +21,7 @@ namespace PersonalHub.Client.Services
     /// </summary>
     public sealed class StartupRestoreService
     {
-        private const string FlagKey = "ph.restore.once";
+        private const string FlagKey = SysConfigParam.Keys.RestoreOnce;
 
         private readonly RestoreService _restore;
 
@@ -39,20 +41,20 @@ namespace PersonalHub.Client.Services
 
             try
             {
-                if (Preferences.Default.Get(FlagKey, false)) return;
+                if (SysConfigParam.Get(FlagKey, false)) return;
 
                 // 本机有数据而且从没标记过（老版本升上来）→ 说明不需要补，直接打标记收工
                 int local = await _restore.CountLocalAsync().ConfigureAwait(false);
                 if (local > 0)
                 {
-                    Preferences.Default.Set(FlagKey, true);
+                    SysConfigParam.Set(FlagKey, true);
                     return;
                 }
 
                 var report = await _restore.RestoreAllAsync().ConfigureAwait(false);
                 if (!report.Ok) return;      // 见边界 3：不落标记，下次启动再试
 
-                Preferences.Default.Set(FlagKey, true);
+                SysConfigParam.Set(FlagKey, true);
 
                 System.Diagnostics.Debug.WriteLine($"[StartupRestore] {report.Message}");
             }

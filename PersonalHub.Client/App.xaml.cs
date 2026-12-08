@@ -1,4 +1,6 @@
 ﻿using PersonalHub.Client.Services;
+using PersonalHub.Client.common.Helper;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -6,11 +8,15 @@ namespace PersonalHub.Client
     {
         private readonly StartupRestoreService _startupRestore;
 
-        public App(StartupRestoreService startupRestore)
+        public App(StartupRestoreService startupRestore, SysConfigParam sysConfig)
         {
             InitializeComponent();
 
             _startupRestore = startupRestore;
+
+            // 启动时把配置里的语言灌进运行时单例：config 是磁盘真值，
+            // languageExtention 只管渲染，两处在这里对齐一次。
+            languageExtention.instance.setCulture(SysConfigParam.ToCultureCode(sysConfig.curLanguage));
 
             MainPage = new AppShell();
         }

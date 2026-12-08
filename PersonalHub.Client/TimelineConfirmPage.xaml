@@ -27,7 +27,7 @@
                    TextColor="{StaticResource Gray500}"
                    IsVisible="False"/>
 
-            <Label Text="关掉这页时，没处理的段会按候选标签自动入库（带「自动」标记，随时可在时间块库里改）。"
+            <Label Text="没处理的段会原样留着，下次进来还在。要点「记入」或上面的按钮才会入库。"
                    FontSize="11"
                    TextColor="{StaticResource Gray500}"/>
         </VerticalStackLayout>

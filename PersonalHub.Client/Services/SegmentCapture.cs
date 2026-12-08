@@ -66,6 +66,16 @@ namespace PersonalHub.Client.Services
         /// <summary>当前开着的段（null = 没有段开着）。</summary>
         private static (long Start, string FirstSignal)? _current;
 
+        /// <summary>当前段已经确认的粗粒度目的；空 = 还没有足够 App 证据。</summary>
+        private static string _currentPurpose = string.Empty;
+
+        /// <summary>
+        /// App 目的变化先做候选，不立即切。候选持续够久才承认；
+        /// 中途切回原目的则丢弃，避免通知、系统桌面和短暂切 App 把时间切碎。
+        /// </summary>
+        private static string _appCandidatePurpose = string.Empty;
+        private static long _appCandidateSince;
+
         /// <summary>
         /// R27 待判状态：熄屏 + 家 Wi-Fi 时暂不收口，先记下来等判定。
         /// 满一个"睡觉阈值"还没被打断 → 定成整块睡觉；中途解锁/大运动/换网 → 打断按普通段收口。
@@ -84,6 +94,7 @@ namespace PersonalHub.Client.Services
         private const long DebounceMs = 60_000;             // 同类信号去抖
         private const long UnlockDebounceMs = 5_000;
         private const long MotionDebounceMs = 30_000;       // 运动信号 1/分钟，去抖给短的一半防漂移丢样
+        private const int AppBoundaryConfirmMinutes = 3;    // 跨目的 App 切换持续这么久才确认边界
 
         // 先验阈值（v0.5 的"模型"就是这两条统计 + app 映射表）
         private const int PriorDays = 14;                   // 只看最近两周的确认段
@@ -178,6 +189,8 @@ namespace PersonalHub.Client.Services
                             if (_current is null)
                             {
                                 _current = (atMs, SigScreenOn);
+                                _currentPurpose = string.Empty;
+                                ClearAppCandidateLocked();
                             }
                             else if (duration >= MaxSegmentMinutes * 60_000L)
                             {
@@ -186,6 +199,8 @@ namespace PersonalHub.Client.Services
                                 pendingStart = _current.Value.Start;
                                 pendingSignal = "timeout";
                                 _current = (atMs, SigScreenOn);
+                                _currentPurpose = string.Empty;
+                                ClearAppCandidateLocked();
                             }
                             break;
 
@@ -193,6 +208,8 @@ namespace PersonalHub.Client.Services
                             if (_current is null)
                             {
                                 _current = (atMs, SigUnlock);
+                                _currentPurpose = string.Empty;
+                                ClearAppCandidateLocked();
                             }
                             else if (duration >= MaxSegmentMinutes * 60_000L)
                             {
@@ -200,6 +217,8 @@ namespace PersonalHub.Client.Services
                                 pendingStart = _current.Value.Start;
                                 pendingSignal = "timeout";
                                 _current = (atMs, SigUnlock);
+                                _currentPurpose = string.Empty;
+                                ClearAppCandidateLocked();
                             }
                             break;
 
@@ -210,17 +229,85 @@ namespace PersonalHub.Client.Services
                                 pendingStart = c.Start;
                                 pendingSignal = SigScreenOff;
                                 _current = null;
+                                _currentPurpose = string.Empty;
+                                ClearAppCandidateLocked();
+                            }
+                            else
+                            {
+                                ClearAppCandidateLocked();
                             }
                             break;
 
                         case SigApp:
-                            // app 采样不切段，只负责在段超时时强切
-                            if (_current is { } a && atMs - a.Start >= MaxSegmentMinutes * 60_000L)
+                            if (_current is not { } a)
+                            {
+                                // 服务可能在用户已经开着某个 App 时启动。第一针就开段。
+                                _current = (atMs, SigApp);
+                                _currentPurpose = PurposeOfApp(payload);
+                                ClearAppCandidateLocked();
+                                break;
+                            }
+
+                            // UsageEvents 可能补到早于当前段起点的历史事件，不能倒着切。
+                            if (atMs < a.Start) break;
+
+                            string incoming = PurposeOfApp(payload);
+                            if (incoming.Length > 0)
+                            {
+                                if (_currentPurpose.Length == 0)
+                                {
+                                    // 段已经跑了一段时间却还没有目的，第一条明确证据
+                                    // 先做候选；够长则把边界回填到它第一次出现的位置。
+                                    if (atMs - a.Start >= TimelineSettings.MinSegmentMinutes * 60_000L)
+                                        SetAppCandidateLocked(incoming, atMs);
+                                    else
+                                    {
+                                        _currentPurpose = incoming;
+                                        ClearAppCandidateLocked();
+                                    }
+                                }
+                                else if (string.Equals(_currentPurpose, incoming, StringComparison.Ordinal))
+                                {
+                                    ClearAppCandidateLocked();
+                                }
+                                else
+                                {
+                                    SetAppCandidateLocked(incoming, atMs);
+                                }
+
+                                if (_appCandidatePurpose.Length > 0
+                                    && atMs - _appCandidateSince >= AppBoundaryConfirmMinutes * 60_000L)
+                                {
+                                    long boundary = Math.Max(a.Start, _appCandidateSince);
+                                    if (boundary > a.Start)
+                                    {
+                                        pendingEnd = boundary;
+                                        pendingStart = a.Start;
+                                        pendingSignal = "app_boundary";
+                                        _current = (boundary, SigApp);
+                                        _currentPurpose = _appCandidatePurpose;
+                                    }
+                                    ClearAppCandidateLocked();
+                                }
+                            }
+                            else
+                            {
+                                // 未知 App / 本 App / 系统桌面不延续上一个候选。
+                                // 否则中间夹几分钟说不清的活动，仍会把旧候选误确认成边界。
+                                ClearAppCandidateLocked();
+                            }
+
+                            // 没有跨目的边界时仍然保留 90 分钟硬上限，防止异常长段。
+                            if (pendingEnd < 0
+                                && _current is { } tight
+                                && atMs - tight.Start >= MaxSegmentMinutes * 60_000L)
                             {
                                 pendingEnd = atMs;
-                                pendingStart = a.Start;
+                                pendingStart = tight.Start;
                                 pendingSignal = "timeout";
                                 _current = (atMs, SigApp);
+                                _currentPurpose = incoming;
+                                ClearAppCandidateLocked();
                             }
                             break;
 
@@ -257,6 +344,26 @@ namespace PersonalHub.Client.Services
             {
                 // 吞掉：采集服务里抛异常可能被系统杀掉，宁可漏一段。
             }
+        }
+
+        /// <summary>App 包名 → 六卡粗粒度目的。未知 App 返回空，不猜“折腾”。</summary>
+        private static string PurposeOfApp(string? package)
+        {
+            string piece = PieceForApp(package ?? string.Empty);
+            return string.IsNullOrEmpty(piece) ? string.Empty : Pieces.Canonical(piece);
+        }
+
+        private static void SetAppCandidateLocked(string purpose, long atMs)
+        {
+            if (string.Equals(_appCandidatePurpose, purpose, StringComparison.Ordinal)) return;
+            _appCandidatePurpose = purpose;
+            _appCandidateSince = atMs;
+        }
+
+        private static void ClearAppCandidateLocked()
+        {
+            _appCandidatePurpose = string.Empty;
+            _appCandidateSince = 0;
         }
 
         // ============================================================
@@ -324,6 +431,8 @@ namespace PersonalHub.Client.Services
                     closedEnd = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
                     _current = null;
                 }
+                _currentPurpose = string.Empty;
+                ClearAppCandidateLocked();
                 // R27：清掉待判睡觉 —— 番茄钟要开始了，这段不能再判成睡觉
                 if (_idlePending is not null)
                 {
@@ -509,13 +618,12 @@ namespace PersonalHub.Client.Services
             }
             if (moved && minutes >= TimelineSettings.MinSegmentMinutes) return "commute";
 
-            // 3) 娱乐：app 映射里明确是娱乐的才算（短视频/游戏/音乐/视频 = 娱乐）
+            // 3) App 明确证据：娱乐、日常、赚钱都直接采用；未知才留空。
             string byApp = PieceForApp(app);
-            if (byApp == "entertain") return "entertain";
+            if (!string.IsNullOrEmpty(byApp)) return byApp;
 
-            // 4) 其余够长的段 → 折腾（排除法）
-            if (minutes >= TimelineSettings.MinSegmentMinutes) return "code";
-
+            // 4) 手机证据不足时不猜。人在电脑前、纸上学习等场景，
+            //    手机根本看不见，强行兜底成「折腾」会污染统计。
             return string.Empty;
         }
 

@@ -2,6 +2,7 @@ using Microsoft.Maui.Controls.Shapes;
 using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -134,8 +135,8 @@ namespace PersonalHub.Client
             _mirror = mirror;
             _settings = settings;
 
-            _duration = Preferences.Default.Get("ph.blocks.lastDuration", 30);
-            if (_duration <= 0) _duration = 30;
+            _duration = SysConfigParam.Get(SysConfigParam.Keys.BlockLastDuration, SysConfigParam.Defaults.BlockLastDuration);
+            if (_duration <= 0) _duration = SysConfigParam.Defaults.BlockLastDuration;
 
             BuildDurationChips();
             ApplyPeriodStyle();
@@ -492,14 +493,14 @@ namespace PersonalHub.Client
 
                 _customDuration = custom;
                 _duration = custom;
-                Preferences.Default.Set("ph.blocks.lastDuration", custom);
+                SysConfigParam.Set(SysConfigParam.Keys.BlockLastDuration, custom);
                 BuildDurationChips();
                 StatusLabel.Text = $"下次点片按 {FormatMinutes(custom)} 记";
                 return;
             }
 
             _duration = min;
-            Preferences.Default.Set("ph.blocks.lastDuration", min);
+            SysConfigParam.Set(SysConfigParam.Keys.BlockLastDuration, min);
 
             foreach (var child in DurationChips.Children)
             {
@@ -1818,7 +1819,8 @@ namespace PersonalHub.Client
         //   已授权 + 总开关关      → 一行"已关闭"，点一下重新开
         // Windows 目标整块编译为空 —— 前台服务/权限都是 Android 独有的。
 
-        private const string SegmentEnabledKey = "ph.segment.enabled";
+        // 键名统一在 SysConfigParam.define 声明（老值不变，兼容已有设置）
+        private const string SegmentEnabledKey = SysConfigParam.Keys.SegmentEnabled;
 
         private async Task RefreshSegmentPanelAsync()
         {
@@ -1830,7 +1832,7 @@ namespace PersonalHub.Client
 
             SegmentPanel.Children.Clear();
 
-            bool enabled = Preferences.Default.Get(SegmentEnabledKey, true);
+            bool enabled = SysConfigParam.Get(SegmentEnabledKey, SysConfigParam.Defaults.SegmentEnabled);
 
             if (!SegmentServiceHelper.HasUsageAccess())
             {
@@ -1893,7 +1895,7 @@ namespace PersonalHub.Client
             };
             off.Clicked += (_, _) =>
             {
-                Preferences.Default.Set(SegmentEnabledKey, false);
+                SysConfigParam.Set(SegmentEnabledKey, false);
                 SegmentServiceHelper.Stop();
                 _ = RefreshSegmentPanelAsync();
             };
@@ -2025,7 +2027,7 @@ namespace PersonalHub.Client
             };
             btn.Clicked += (_, _) =>
             {
-                Preferences.Default.Set(SegmentEnabledKey, true);
+                SysConfigParam.Set(SegmentEnabledKey, true);
                 SegmentServiceHelper.EnsureStarted();
                 _ = RefreshSegmentPanelAsync();
             };

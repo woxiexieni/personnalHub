@@ -117,6 +117,21 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="about" xml:space="preserve">
+    <value>关于</value>
+  </data>
+  <data name="ClickChange" xml:space="preserve">
+    <value>点击切换</value>
+  </data>
+  <data name="languageChoose" xml:space="preserve">
+    <value>选择语言</value>
+  </data>
+  <data name="languageSetting" xml:space="preserve">
+    <value>语言设置</value>
+  </data>
+  <data name="RecordSomething" xml:space="preserve">
+    <value>记录想法</value>
+  </data>
   <data name="Time" xml:space="preserve">
     <value>时间</value>
   </data>

@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Personalhub;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -68,7 +69,7 @@ namespace PersonalHub.Client.Services
         /// <summary>整条链路（手机 → 服务端 → 模型）的超时。比服务端自己的 25 秒稍宽一点。</summary>
         private static readonly TimeSpan CallTimeout = TimeSpan.FromSeconds(32);
 
-        private const string KeyPrefix = "ph.ai.v1.";
+        private const string KeyPrefix = SysConfigParam.Keys.AiCachePrefix;
 
         private readonly ServerConnection _conn;
 
@@ -220,7 +221,7 @@ namespace PersonalHub.Client.Services
 
             if (!force)
             {
-                string cached = Preferences.Default.Get(cacheKey, string.Empty);
+                string cached = SysConfigParam.Get(cacheKey, string.Empty);
                 if (!string.IsNullOrWhiteSpace(cached))
                 {
                     return new AiTextResult(true, string.Empty, cached);
@@ -245,7 +246,7 @@ namespace PersonalHub.Client.Services
                     return new AiTextResult(false, resp.ErrorMsg ?? "这次没说", string.Empty);
                 }
 
-                try { Preferences.Default.Set(cacheKey, resp.Text); } catch { /* 缓存失败不影响显示 */ }
+                try { SysConfigParam.Set(cacheKey, resp.Text); } catch { /* 缓存失败不影响显示 */ }
 
                 return new AiTextResult(true, string.Empty, resp.Text);
             }
@@ -455,7 +456,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                string json = Preferences.Default.Get(key, string.Empty);
+                string json = SysConfigParam.Get(key, string.Empty);
                 if (string.IsNullOrWhiteSpace(json)) return null;
                 return JsonSerializer.Deserialize<T>(json);
             }
@@ -469,7 +470,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                Preferences.Default.Set(key, JsonSerializer.Serialize(value));
+                SysConfigParam.Set(key, JsonSerializer.Serialize(value));
             }
             catch
             {

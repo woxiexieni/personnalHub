@@ -1,0 +1,36 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.Controls.About"
+             xmlns:ctrl="clr-namespace:PersonalHub.Client.Controls"
+             xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
+             
+             Title="About">
+
+    <Border Background="#FFFFFF" StrokeThickness="0" Padding="12.4">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="16"/>
+        </Border.StrokeShape>
+
+            <VerticalStackLayout Spacing="0">
+                <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+                <Label Grid.Column="0"
+                    Text ="{Binding [languageSetting],Source={x:Static helper:languageExtention.instance}}"
+                           FontSize="16" 
+                           TextColor="#534AB7"
+                           VerticalOptions="Start"
+                           Margin="0,14,0,0"/>
+                    
+                <ctrl:AnchoredPicker x:Name="LangPicker"
+                     Grid.Column="1"
+                     VerticalOptions="Center" />
+
+            </Grid>
+                
+                <!-- 行间分隔线：从文字位置起，不顶到左边缘 -->
+                <BoxView HeightRequest="1" Color="#F0F0EE" Margin="48,0,0,0"/>
+
+            </VerticalStackLayout>
+    </Border>
+    
+</ContentPage>

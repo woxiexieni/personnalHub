@@ -1,4 +1,5 @@
 using PersonalHub.Client.Data;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -14,10 +15,8 @@ namespace PersonalHub.Client.Services
     /// </summary>
     public static class TimelineSettings
     {
-        private const string Prefix = "ph.timeline.";
-
-        // Wi-Fi 场景标记：key = SSID 原文，value = 场景（home / company / sport / custom 文本）
-        private const string WifiTagsKey = Prefix + "wifi_tags";
+        // 键名统一在 SysConfigParam.define 声明（值不变，兼容老设置）
+        private const string WifiTagsKey = SysConfigParam.Keys.TimelineWifiTags;
         private const string WifiTagsSep = "\u001f";   // 单元分隔符，SSID 里不可能出现
         private const string WifiTagsPair = "\u001e";
 
@@ -30,36 +29,30 @@ namespace PersonalHub.Client.Services
         private static readonly string[] FixedTags = { TagNone, TagHome, TagCompany, TagSport };
 
         // ---- 数值阈值（分钟 / 米）----
-        public const double DefaultSleepMinutes = 30;
-        public const int DefaultMinSegmentMinutes = 5;
-        public const int DefaultMergeGapMinutes = 10;
-        public const float DefaultMovedMeters = 80f;
+        public const double DefaultSleepMinutes = SysConfigParam.Defaults.TimelineSleepMinutes;
+        public const int DefaultMinSegmentMinutes = SysConfigParam.Defaults.TimelineMinSegment;
+        public const int DefaultMergeGapMinutes = SysConfigParam.Defaults.TimelineMergeGap;
+        public const float DefaultMovedMeters = SysConfigParam.Defaults.TimelineMovedMeters;
 
-        public static double SleepMinutes => Get(Prefix + "sleep_min", DefaultSleepMinutes);
-        public static int MinSegmentMinutes => (int)Get(Prefix + "min_seg", DefaultMinSegmentMinutes);
-        public static int MergeGapMinutes => (int)Get(Prefix + "merge_gap", DefaultMergeGapMinutes);
-        public static float MovedMeters => (float)Get(Prefix + "moved_m", DefaultMovedMeters);
+        public static double SleepMinutes => Get(SysConfigParam.Keys.TimelineSleepMinutes, DefaultSleepMinutes);
+        public static int MinSegmentMinutes => (int)Get(SysConfigParam.Keys.TimelineMinSegment, DefaultMinSegmentMinutes);
+        public static int MergeGapMinutes => (int)Get(SysConfigParam.Keys.TimelineMergeGap, DefaultMergeGapMinutes);
+        public static float MovedMeters => (float)Get(SysConfigParam.Keys.TimelineMovedMeters, DefaultMovedMeters);
 
         /// <summary>是否用新规则（Wi-Fi 场景 + 熄屏待判 + 通勤过程）。false = 退回旧规则。</summary>
-        public static bool UseNewRules => Preferences.Default.Get(Prefix + "new_rules", true);
+        public static bool UseNewRules => SysConfigParam.Get(SysConfigParam.Keys.TimelineUseNewRules, SysConfigParam.Defaults.TimelineUseNewRules);
 
-        public static void SetSleepMinutes(double v) => Preferences.Default.Set(Prefix + "sleep_min", v);
-        public static void SetMinSegmentMinutes(int v) => Preferences.Default.Set(Prefix + "min_seg", v);
-        public static void SetMergeGapMinutes(int v) => Preferences.Default.Set(Prefix + "merge_gap", v);
-        public static void SetMovedMeters(float v) => Preferences.Default.Set(Prefix + "moved_m", v);
-        public static void SetUseNewRules(bool v) => Preferences.Default.Set(Prefix + "new_rules", v);
+        public static void SetSleepMinutes(double v) => SysConfigParam.Set(SysConfigParam.Keys.TimelineSleepMinutes, v);
+        public static void SetMinSegmentMinutes(int v) => SysConfigParam.Set(SysConfigParam.Keys.TimelineMinSegment, v);
+        public static void SetMergeGapMinutes(int v) => SysConfigParam.Set(SysConfigParam.Keys.TimelineMergeGap, v);
+        public static void SetMovedMeters(float v) => SysConfigParam.Set(SysConfigParam.Keys.TimelineMovedMeters, v);
+        public static void SetUseNewRules(bool v) => SysConfigParam.Set(SysConfigParam.Keys.TimelineUseNewRules, v);
 
         private static double Get(string key, double fallback)
         {
-            try
-            {
-                // Preferences 泛型要类型一致：统一用 double 存，读出来再转弯。
-                return Preferences.Default.Get(key, fallback);
-            }
-            catch
-            {
-                return fallback;
-            }
+            // 类型一致性由调用方保证（统一用 double 存，读出来再转弯），
+            // try/catch 已收进 SysConfigParam.Get 门面。
+            return SysConfigParam.Get(key, fallback);
         }
 
         // ============================================================
@@ -72,7 +65,7 @@ namespace PersonalHub.Client.Services
             if (string.IsNullOrWhiteSpace(ssid)) return string.Empty;
             try
             {
-                string raw = Preferences.Default.Get(WifiTagsKey, string.Empty);
+                string raw = SysConfigParam.Get(WifiTagsKey, string.Empty);
                 if (raw.Length == 0) return string.Empty;
                 foreach (var pair in raw.Split(WifiTagsPair, StringSplitOptions.RemoveEmptyEntries))
                 {
@@ -105,7 +98,7 @@ namespace PersonalHub.Client.Services
         private static Dictionary<string, string> ReadTags()
         {
             var map = new Dictionary<string, string>(StringComparer.Ordinal);
-            string raw = Preferences.Default.Get(WifiTagsKey, string.Empty);
+            string raw = SysConfigParam.Get(WifiTagsKey, string.Empty);
             if (raw.Length == 0) return map;
             foreach (var pair in raw.Split(WifiTagsPair, StringSplitOptions.RemoveEmptyEntries))
             {
@@ -119,7 +112,7 @@ namespace PersonalHub.Client.Services
         {
             string raw = string.Join(WifiTagsPair,
                 map.Select(kv => kv.Key + WifiTagsSep + kv.Value));
-            Preferences.Default.Set(WifiTagsKey, raw);
+            SysConfigParam.Set(WifiTagsKey, raw);
         }
 
         /// <summary>设置页用：已标记的 Wi-Fi 列表。</summary>

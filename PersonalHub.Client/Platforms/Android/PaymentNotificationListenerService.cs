@@ -45,6 +45,13 @@ namespace PersonalHub.Client
         {
             PaymentListenerHelper.ServiceConnected = false;
             base.OnListenerDisconnected();
+
+            // 系统一解绑就立刻请求重绑：覆盖安装、系统内存回收导致的解绑多数能自愈。
+            // 用户主动关掉通知使用权时 IsListening() 为 false，就不请求了（避免无意义调用）。
+            // 两个 Helper 方法内部都吞了异常 —— 绑定服务回调里绝不能往外抛，
+            // 抛了可能被系统彻底解绑，反而更糟。
+            if (PaymentListenerHelper.IsListening())
+                PaymentListenerHelper.RequestRebind();
         }
 
         public override void OnNotificationPosted(StatusBarNotification? sbn)

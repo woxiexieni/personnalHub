@@ -1,5 +1,6 @@
 using Android.App;
 using Android.Content;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -41,7 +42,7 @@ namespace PersonalHub.Client
                 }
 
                 // 用户主动关掉的总开关要尊重：关了就不拉起，不偷偷复活。
-                if (!Preferences.Default.Get(SegmentEnabledKey, true)) return;
+                if (!SysConfigParam.Get(SegmentEnabledKey, SysConfigParam.Defaults.SegmentEnabled)) return;
 
                 // 没有「使用情况访问权限」时，服务起来也只能记个"亮屏/网络"，
                 // 意义不大，反而白留一条通知。等用户下次打开 app 授权后再起。
@@ -55,7 +56,7 @@ namespace PersonalHub.Client
             }
         }
 
-        /// <summary>与 BlockEntryPage 里的总开关同一个键（那份是私有的，这里复制一份常量）。</summary>
-        internal const string SegmentEnabledKey = "ph.segment.enabled";
+        /// <summary>与 BlockEntryPage 里的总开关同一个键，统一在 SysConfigParam.define 声明。</summary>
+        internal const string SegmentEnabledKey = SysConfigParam.Keys.SegmentEnabled;
     }
 }

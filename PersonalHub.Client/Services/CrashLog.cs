@@ -1,3 +1,5 @@
+using PersonalHub.Client.common.SysSet;
+
 namespace PersonalHub.Client.Services
 {
     /// <summary>
@@ -12,7 +14,7 @@ namespace PersonalHub.Client.Services
     /// </summary>
     public static class CrashLog
     {
-        private const string Key = "last_crash";
+        private const string Key = SysConfigParam.Keys.LastCrash;
         private const int MaxChars = 900;
 
         /// <summary>记一条。任何异常都吞掉 —— 记录本身绝不能再引发一次崩溃。</summary>
@@ -27,7 +29,7 @@ namespace PersonalHub.Client.Services
 
                 if (text.Length > MaxChars) text = text[..MaxChars];
 
-                Preferences.Default.Set(Key, text);
+                SysConfigParam.Set(Key, text);
             }
             catch
             {
@@ -40,7 +42,7 @@ namespace PersonalHub.Client.Services
         {
             try
             {
-                string text = Preferences.Default.Get(Key, string.Empty);
+                string text = SysConfigParam.Get(Key, string.Empty);
                 return string.IsNullOrEmpty(text) ? null : text;
             }
             catch
@@ -52,7 +54,7 @@ namespace PersonalHub.Client.Services
         /// <summary>提示过了就清掉，不然每次开 App 都弹。</summary>
         public static void Clear()
         {
-            try { Preferences.Default.Remove(Key); }
+            try { SysConfigParam.Remove(Key); }
             catch { }
         }
     }

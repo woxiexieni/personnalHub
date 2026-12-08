@@ -1,6 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client
 {
@@ -135,6 +136,10 @@ namespace PersonalHub.Client
 
             // 事情片的本地偏好：钉子 / 改名 / 隐藏 / 上次时长（设备偏好，不同步）。
             builder.Services.AddSingleton<PieceSettings>();
+
+            // 系统配置中心（R31）：全局唯一实例，构造时从 Preferences 读出上次的语言。
+            // 所有页面注入这同一个对象，不再各 new 各的。
+            builder.Services.AddSingleton<SysConfigParam>();
 
             // AI 助手（§27）：只有用户点按钮时才会走到这里；key 在服务端 ai.json，客户端拿不到。
             builder.Services.AddSingleton<AiAssistService>();
