@@ -147,7 +147,7 @@
 
 	  resx 只改数据，C# 类**自动生成**，不用手写任何属性。
 	  生成交给 MSBuild（Generator=MSBuild:Compile），输出到**源码目录**：
-	      common.Resource\Resource.Designer.cs
+	      common.Resource\Resource.Generated.cs
 	  输出位置是关键：
 
 	    · 输出到 obj：IDE 的 IntelliSense 不读中间目录，打开就满屏红
@@ -161,7 +161,7 @@
 	  现在 Generator 写成 MSBuild:Compile，VS 把生成交给构建，两边走同一套。
 
 	  用法：resx 里加一行（名称 + 值）→ 保存 → 编译（F6 或 dotnet build）
-	  → Resource.Designer.cs 自动多一个属性，不用碰 C#。
+	  → Resource.Generated.cs 自动多一个属性，不用碰 C#。
 	  命名空间 / 类名必须和 languageResource.cs 里的 `Resource.Resource.Time` 对得上；
 	  资源清单名 PersonalHub.Client.common.Resource.Resource 由 resx 路径决定，
 	  类和清单名一致，ResourceManager 才取得到值。
@@ -190,6 +190,14 @@
 		  不能简单用常驻的 <Compile Remove> 解决：任务被增量跳过时它什么都不输出，
 		  那时 Remove 会让文件彻底缺席编译 → CS0234（这个坑已经踩过一次）。
 		-->
+
+		<!--
+		  旧的 VS 自定义工具产物：即使磁盘上还留着（或 VS 又生成回来），也绝不参与编译。
+		  它和 Resource.Generated.cs 各定义一次 Resource 类，会撞成
+		  CS0111 / CS0229 / CS0579。这里 Remove 的是**旧文件名**，
+		  和上面那条"不能常驻 Remove"的 Resource.Generated.cs 不是同一个文件。
+		-->
+		<Compile Remove="common.Resource\Resource.Designer.cs" />
 	</ItemGroup>
 
 	<Target Name="PH_DedupeResourceGenerated" BeforeTargets="CoreCompile">
@@ -216,19 +224,15 @@
 		<!-- 离线优先：本地账单库。自带 SQLitePCLRaw.bundle_green，Windows/Android 均可用。 -->
 		
 	</ItemGroup>
-	<ItemGroup>
-	  <Compile Update="common.Resource\Resource.Designer.cs">
-	    <DesignTime>True</DesignTime>
-	    <AutoGen>True</AutoGen>
-	    <DependentUpon>Resource.resx</DependentUpon>
-	  </Compile>
-	</ItemGroup>
-	<ItemGroup>
-	  <EmbeddedResource Update="common.Resource\Resource.resx">
-	    <Generator>ResXFileCodeGenerator</Generator>
-	    <LastGenOutput>Resource.Designer.cs</LastGenOutput>
-	  </EmbeddedResource>
-	</ItemGroup>
+	<!--
+	  这里曾经有一段 Visual Studio 自动写回的旧配置：
+	      <Generator>ResXFileCodeGenerator</Generator>
+	      <LastGenOutput>Resource.Designer.cs</LastGenOutput>
+	  它排在 MSBuild:Compile 那段后面，Update 会覆盖前面的同名 metadata，
+	  于是 VS 保存 resx 时又跑自定义工具生成一份 Resource.Designer.cs，
+	  和 Resource.Generated.cs 里的 Resource 类撞成 CS0111 / CS0229 / CS0579。
+	  已删除，别再加回来。
+	-->
 
 	<!--
 	  ===== MAUI-Windows 专属修复（CS0246 根因） =====

@@ -9,7 +9,7 @@ using Microsoft.Maui.Controls.Xaml;
 namespace PersonalHub.Client.common.Helper
 {
     //继承INotifyPropertyChanged接口   实现切换语言页面实时刷新。
-    public class languageExtention : IMarkupExtension ,INotifyPropertyChanged
+/*    public class languageExtention : IMarkupExtension ,INotifyPropertyChanged
     {
         
 
@@ -22,5 +22,5 @@ namespace PersonalHub.Client.common.Helper
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
-    }
+    }*/
 }

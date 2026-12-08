@@ -144,7 +144,7 @@ namespace PersonalHub.Client.Controls
                 Margin = new Thickness(0, 0, 0, 8),
             };
             payBtn.Clicked += async (_, _) =>
-                await Navigation.PushAsync(new PaymentRulesPage(), true);
+                await OpenSubPageAsync(new PaymentRulesPage());
             stack.Children.Add(payBtn);
 
             var hint = new Label
@@ -159,17 +159,32 @@ namespace PersonalHub.Client.Controls
             return new ScrollView { Content = stack };
         }
 
-        private async Task OpenTimelineAsync()
+        /// <summary>
+        /// 从设置面板进入子页。
+        ///
+        /// 面板是 PushModalAsync 推出来的模态页。在这里直接用 Navigation.PushAsync，
+        /// 子页会被压到模态层下面（Shell 的模态栈和主栈是两套），屏幕上什么都没变，
+        /// 表现就是"点了没反应"。所以先关掉面板，再走 Shell 主导航栈推页。
+        /// 返回时正常回退到调用设置的那个页，设置可以再次打开。
+        /// </summary>
+        private async Task OpenSubPageAsync(Page page)
         {
-            var page = new TimelineSettingsPage(_segments, _pieces);
-            await Navigation.PushAsync(page, true);
+            await CloseAsync();
+            await Shell.Current.Navigation.PushAsync(page, true);
         }
+
+        private Task OpenTimelineAsync()
+            => OpenSubPageAsync(new TimelineSettingsPage(_segments, _pieces));
 
         private async Task CloseAsync()
         {
             try
             {
                 await Shell.Current.Navigation.PopModalAsync(true);
+            }
+            catch
+            {
+                // 面板已经被关掉 / 页面正在切走：静默放过，绝不让 async void 处理器抛出去。
             }
             finally
             {
