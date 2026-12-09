@@ -1,4 +1,5 @@
 using System.Text;
+using System.Threading.Tasks;
 using System.Windows.Input;
 using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
@@ -1683,7 +1684,7 @@ namespace PersonalHub.Client
                     if (idea.PlanKind == 1 && string.IsNullOrEmpty(idea.GoalId))
                     {
                         actions.Add(new Controls.IdeaActionSheet.Item("转成目标",
-                         IdeaActionKind.MakeBelief,
+                         IdeaActionKind.ToGoal,
                         idea,
                             bg: "#EEEDFE", fg: "#534AB7"));
                     }
@@ -1738,7 +1739,7 @@ namespace PersonalHub.Client
         }
 
 
-        private void OnIdeaAction(IdeaActionSheet.Item item)
+          public void  OnIdeaAction(IdeaActionSheet.Item item)
         {
             switch (item.Kind)
             {   
@@ -1746,31 +1747,31 @@ namespace PersonalHub.Client
                       ToggleVoidAsync(item.idea);//恢复
                     break;
                 case IdeaActionKind.Practice:
-                    PlayBeliefAsync(item.idea);//练习信念
+                     PlayBeliefAsync(item.idea);//练习信念
                     break;
                 case IdeaActionKind.ToGoal:
-                    ConvertToGoalAsync(item.idea);//转目标
+                     ConvertToGoalAsync(item.idea);//转目标
                     break;
                 case IdeaActionKind.ToggleDone:
-                    ToggleDoneAsync(item.idea);//已经落实
+                     ToggleDoneAsync(item.idea);//已经落实
                     break;
                 case IdeaActionKind.EditArtifact:
-                    EditArtifactAsync(item.idea);//留成果
+                     EditArtifactAsync(item.idea);//留成果
                     break;
                 case IdeaActionKind.ViewArtifact://
-                    OpenArtifactAsync(item.idea);//查看成果
+                     OpenArtifactAsync(item.idea);//查看成果
                     break;
                 case IdeaActionKind.MakeBelief:
-                    MakeBeliefAsync(item.idea);//转信念
+                     MakeBeliefAsync(item.idea);//转信念
                     break;
                 case IdeaActionKind.LinkTo:
-                    LinkToAsync(item.idea);//关联到
+                     LinkToAsync(item.idea);//关联到
                     break;
                 case IdeaActionKind.ChangeKind:
-                    ChangeKindAsync(item.idea);//改类型
+                     ChangeKindAsync(item.idea);//改类型
                     break;
                 case IdeaActionKind.Delete:
-                    DeleteAsync(item.idea);//删除
+                     DeleteAsync(item.idea);//删除
                     break;
                 default:
                     break;
