@@ -11,6 +11,22 @@ namespace PersonalHub.Client.Controls
     /// 面板只负责"展示 + 关掉 + 回调"，不执行任何动作 ——
     /// 写动作的实现都在 IdeaListPage 里（它们要查库、刷新列表、触发同步）。
     /// </summary>
+    /// 
+
+    public enum IdeaActionKind
+    {
+        Restore,//恢复
+        Practice,//信念练习
+        ToGoal,//转目标
+        ToggleDone,//处理完毕
+        EditArtifact,//留成果
+        ViewArtifact,//看成果
+        MakeBelief,//转信念
+        LinkTo,//关联到
+        ChangeKind,//修改类型
+        Delete,//删除想法
+    }
+
     public sealed class IdeaActionSheet : ContentPage
     {
         /// <summary>面板上的一个动作。颜色给浅色主题的固定值 —— 面板本身是浅色底，不做深色适配（同 SettingsSheet）。</summary>
