@@ -1,3 +1,6 @@
+using PersonalHub.Client.Data;
+using System.Windows.Input;
+
 namespace PersonalHub.Client.Controls
 {
     /// <summary>
@@ -32,18 +35,21 @@ namespace PersonalHub.Client.Controls
         /// <summary>面板上的一个动作。颜色给浅色主题的固定值 —— 面板本身是浅色底，不做深色适配（同 SettingsSheet）。</summary>
         public sealed class Item
         {
-            public Item(string label, Func<Task> run,
+            public Item(string label, IdeaActionKind kind,LocalIdea Idea,
                 string bg = "#FFFFFF", string fg = "#2C2C2A", bool bold = false)
             {
                 Label = label;
-                Run = run;
+                Kind = kind;
+                idea = Idea;
                 Bg = bg;
                 Fg = fg;
                 Bold = bold;
             }
 
             public string Label { get; }
-            public Func<Task> Run { get; }
+            public IdeaActionKind Kind { get; }
+
+            public LocalIdea idea { get; set; }
             public string Bg { get; }
             public string Fg { get; }
             public bool Bold { get; }
@@ -53,15 +59,16 @@ namespace PersonalHub.Client.Controls
         private readonly string _title;
         private readonly string _subtitle;
         private readonly IReadOnlyList<Item> _actions;
+        private ICommand _command;
 
-        public static async Task ShowAsync(string title, string subtitle, IReadOnlyList<Item> actions)
+        public static async Task ShowAsync(string title, string subtitle, IReadOnlyList<Item> actions ,ICommand command)
         {
             if (_open || actions.Count == 0) return;
             _open = true;
             try
             {
                 await Shell.Current.Navigation.PushModalAsync(
-                    new IdeaActionSheet(title, subtitle, actions), true);
+                    new IdeaActionSheet(title, subtitle, actions,command), true);
             }
             catch
             {
@@ -69,11 +76,12 @@ namespace PersonalHub.Client.Controls
             }
         }
 
-        private IdeaActionSheet(string title, string subtitle, IReadOnlyList<Item> actions)
+        private IdeaActionSheet(string title, string subtitle, IReadOnlyList<Item> actions,ICommand command)
         {
             _title = title;
             _subtitle = subtitle;
             _actions = actions;
+            _command = command;
 
             BackgroundColor = Color.FromArgb("#66000000");
 
@@ -133,28 +141,26 @@ namespace PersonalHub.Client.Controls
                 Margin = new Thickness(0, 12, 0, 10),
             });
 
-            foreach (var a in _actions)
+            foreach (var action in _actions)
             {
                 var btn = new Button
                 {
-                    Text = a.Label,
+                    Text = action.Label,
                     FontSize = 14,
-                    FontAttributes = a.Bold ? FontAttributes.Bold : FontAttributes.None,
+                    FontAttributes = action.Bold ? FontAttributes.Bold : FontAttributes.None,
                     HorizontalOptions = LayoutOptions.Fill,
                     HeightRequest = 46,
                     Padding = new Thickness(14, 0),
                     CornerRadius = 10,
-                    BackgroundColor = Color.FromArgb(a.Bg),
-                    TextColor = Color.FromArgb(a.Fg),
+                    BackgroundColor = Color.FromArgb(action.Bg),
+                    TextColor = Color.FromArgb(action.Fg),
                     Margin = new Thickness(0, 0, 0, 8),
+                   Command=_command,
+                   CommandParameter= action
+
                 };
-                var run = a.Run;
-                btn.Clicked += async (_, _) =>
-                {
-                    await CloseAsync();
-                    try { await run(); }
-                    catch { /* 动作自己的处理器负责报错，面板不背锅 */ }
-                };
+               
+                
                 stack.Children.Add(btn);
             }
 

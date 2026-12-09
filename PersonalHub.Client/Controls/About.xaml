@@ -11,8 +11,7 @@
         <Border.StrokeShape>
             <RoundRectangle CornerRadius="16"/>
         </Border.StrokeShape>
-
-            <VerticalStackLayout Spacing="0">
+        <VerticalStackLayout Spacing="0">
                 <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
                 <Label Grid.Column="0"
                     Text ="{Binding [languageSetting],Source={x:Static helper:languageExtention.instance}}"

@@ -1,4 +1,5 @@
 using System.Text;
+using System.Windows.Input;
 using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
@@ -48,6 +49,8 @@ namespace PersonalHub.Client
             new("近 30 天", 0, 30),
             new("全部", 0, 0),
         };
+
+        public ICommand IdeaCommand { get; }
 
         private static readonly Color ChipBg = Color.FromArgb("#F1EFE8");
         private static readonly Color ChipText = Color.FromArgb("#2C2C2A");
@@ -165,6 +168,7 @@ namespace PersonalHub.Client
         {
             InitializeComponent();
 
+            IdeaCommand = new Command<IdeaActionSheet.Item>(OnIdeaAction);//绑定switch分支方法
             _ideas = ideas;
             _goals = goals;
             _goalSteps = goalSteps;
@@ -1657,7 +1661,9 @@ namespace PersonalHub.Client
             if (idea.IsVoided)
             {
                 actions.Add(new Controls.IdeaActionSheet.Item("恢复",
-                    () => ToggleVoidAsync(idea), bg: "#F1EFE8", fg: "#5F5E5A"));
+                    IdeaActionKind.Restore,
+                    idea,
+                    bg: "#F1EFE8", fg: "#5F5E5A"));
             }
             else
             {
@@ -1665,7 +1671,8 @@ namespace PersonalHub.Client
                 {
                     actions.Add(new Controls.IdeaActionSheet.Item(
                         idea.PracticeCount > 0 ? $"拼一遍（已拼对 {idea.PracticeCount} 次）" : "拼一遍",
-                        () => PlayBeliefAsync(idea),
+                        IdeaActionKind.Practice,
+                        idea,
                         bg: "#FAEEDA", fg: "#854F0B"));
                 }
 
@@ -1676,38 +1683,50 @@ namespace PersonalHub.Client
                     if (idea.PlanKind == 1 && string.IsNullOrEmpty(idea.GoalId))
                     {
                         actions.Add(new Controls.IdeaActionSheet.Item("转成目标",
-                            () => ConvertToGoalAsync(idea),
+                         IdeaActionKind.MakeBelief,
+                        idea,
                             bg: "#EEEDFE", fg: "#534AB7"));
                     }
 
                     actions.Add(new Controls.IdeaActionSheet.Item(
                         idea.Done ? "取消已落实" : "标记已落实",
-                        () => ToggleDoneAsync(idea)));
+                        IdeaActionKind.ToggleDone,
+                        idea));
 
                     actions.Add(new Controls.IdeaActionSheet.Item(
                         string.IsNullOrEmpty(idea.ArtifactUri) ? "留成果链接" : "改成果链接",
-                        () => EditArtifactAsync(idea)));
+                        IdeaActionKind.EditArtifact,
+                        idea));
 
                     if (idea.Done && !string.IsNullOrEmpty(idea.ArtifactUri))
                     {
                         actions.Add(new Controls.IdeaActionSheet.Item("📄 查看成果",
-                            () => OpenArtifactAsync(idea),
+                            IdeaActionKind.ViewArtifact, 
+                            idea,
                             bg: "#E8F1EA", fg: "#2F6B3C"));
                     }
                 }
                 else if (!idea.IsBelief)
                 {
                     actions.Add(new Controls.IdeaActionSheet.Item("↑ 信念",
-                        () => MakeBeliefAsync(idea),
+                        IdeaActionKind.MakeBelief, 
+                        idea,
                         bg: "#FAEEDA", fg: "#854F0B"));
                 }
 
-                actions.Add(new Controls.IdeaActionSheet.Item("关联到…", () => LinkToAsync(idea)));
-                actions.Add(new Controls.IdeaActionSheet.Item("改类型", () => ChangeKindAsync(idea)));
+                actions.Add(new Controls.IdeaActionSheet.Item("关联到…",
+                    IdeaActionKind.LinkTo,
+                    idea
+                    
+                    ));
+                actions.Add(new Controls.IdeaActionSheet.Item("改类型",
+                    IdeaActionKind.ChangeKind, idea));
             }
 
             actions.Add(new Controls.IdeaActionSheet.Item("删除",
-                () => DeleteAsync(idea), fg: "#A32D2D"));
+                IdeaActionKind.Delete, 
+                idea, 
+                fg: "#A32D2D"));
 
             string subtitle = IdeaKinds.LabelOf(idea.Kind);
             if (!string.IsNullOrEmpty(idea.GoalId)) subtitle += " · 已转成目标";
@@ -1715,9 +1734,48 @@ namespace PersonalHub.Client
             if (idea.IsBelief) subtitle += " · 信念";
             if (idea.IsVoided) subtitle += " · 已作废";
 
-            await Controls.IdeaActionSheet.ShowAsync(Shorten(idea.Text, 40), subtitle, actions);
+            await Controls.IdeaActionSheet.ShowAsync(Shorten(idea.Text, 40), subtitle, actions,IdeaCommand);
         }
 
+
+        private void OnIdeaAction(IdeaActionSheet.Item item)
+        {
+            switch (item.Kind)
+            {   
+                case IdeaActionKind.Restore:
+                      ToggleVoidAsync(item.idea);//恢复
+                    break;
+                case IdeaActionKind.Practice:
+                    PlayBeliefAsync(item.idea);//练习信念
+                    break;
+                case IdeaActionKind.ToGoal:
+                    ConvertToGoalAsync(item.idea);//转目标
+                    break;
+                case IdeaActionKind.ToggleDone:
+                    ToggleDoneAsync(item.idea);//已经落实
+                    break;
+                case IdeaActionKind.EditArtifact:
+                    EditArtifactAsync(item.idea);//留成果
+                    break;
+                case IdeaActionKind.ViewArtifact://
+                    OpenArtifactAsync(item.idea);//查看成果
+                    break;
+                case IdeaActionKind.MakeBelief:
+                    MakeBeliefAsync(item.idea);//转信念
+                    break;
+                case IdeaActionKind.LinkTo:
+                    LinkToAsync(item.idea);//关联到
+                    break;
+                case IdeaActionKind.ChangeKind:
+                    ChangeKindAsync(item.idea);//改类型
+                    break;
+                case IdeaActionKind.Delete:
+                    DeleteAsync(item.idea);//删除
+                    break;
+                default:
+                    break;
+            }
+        }
         // ============================================================
         // 已落实
         // ============================================================
