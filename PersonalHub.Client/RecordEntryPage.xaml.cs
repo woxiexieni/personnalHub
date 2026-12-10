@@ -121,6 +121,9 @@ namespace PersonalHub.Client
                 return;
             }
 
+            PaymentListenerHelper.EnsureConnected();
+            PendingPanel.Children.Add(BuildListenerStatusCard());
+
             long minAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 48 * 3_600_000L;
             var pending = (await _pending.GetAllAsync())
                 .Where(p => p.Status == 0 && p.NotifiedAt >= minAt)
@@ -183,6 +186,78 @@ namespace PersonalHub.Client
         }
 
         /// <summary>
+        /// 始终显示的监听健康状态：权限、真实连接、最近通知。
+        /// 权限开着但服务没连上时，不再等到“6 小时没有钱包通知”才提示。
+        /// </summary>
+        private View BuildListenerStatusCard()
+        {
+            bool connected = PaymentListenerHelper.ServiceConnected;
+            long lastAny = PaymentCapture.LastNotificationAt;
+            long lastWallet = PaymentCapture.LastWalletNotificationAt;
+
+            string lastAnyText = lastAny > 0
+                ? Period.ToLocalTime(lastAny).ToString("MM-dd HH:mm")
+                : "进程启动后还没观测到";
+            string lastWalletText = lastWallet > 0
+                ? Period.ToLocalTime(lastWallet).ToString("MM-dd HH:mm")
+                : "还没有";
+
+            var stack = new VerticalStackLayout { Spacing = 4 };
+            stack.Children.Add(new Label
+            {
+                Text = connected ? "自动记账监听：已连接" : "自动记账监听：未连接，正在自动重连",
+                FontSize = 12,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = Color.FromArgb(connected ? "#3B6D11" : "#A32D2D"),
+            });
+            stack.Children.Add(new Label
+            {
+                Text = $"最近任意通知：{lastAnyText} · 最近钱包通知：{lastWalletText}",
+                FontSize = 11,
+                TextColor = Color.FromArgb("#78766E"),
+                LineBreakMode = LineBreakMode.WordWrap,
+            });
+
+            if (!connected)
+            {
+                stack.Children.Add(new Label
+                {
+                    Text = "通知使用权开着但监听服务未连接时，前台服务每 5 分钟检查，JobScheduler 每 15 分钟兜底重绑。",
+                    FontSize = 11,
+                    TextColor = Color.FromArgb("#78766E"),
+                    LineBreakMode = LineBreakMode.WordWrap,
+                });
+            }
+
+            var rebind = new Button
+            {
+                Text = connected ? "重新检查连接" : "立即重新连接",
+                FontSize = 11,
+                HeightRequest = 30,
+                Padding = new Thickness(10, 0),
+                BackgroundColor = Color.FromArgb("#F1EFE8"),
+                TextColor = Color.FromArgb("#5F5E5A"),
+                HorizontalOptions = LayoutOptions.Start,
+            };
+            rebind.Clicked += async (_, _) =>
+            {
+                PaymentListenerHelper.EnsureConnected(force: true);
+                await DisplayAlert("已请求重绑",
+                    "等 2~3 秒后回来看看。没有恢复的话，检查通知使用权和电池优化。", "好");
+                await RefreshPendingPanelAsync();
+            };
+            stack.Children.Add(rebind);
+
+            return new Border
+            {
+                Stroke = Color.FromArgb("#E3E0D8"),
+                StrokeThickness = 1,
+                Padding = new Thickness(12, 10),
+                Content = stack,
+            };
+        }
+
+        /// <summary>
         /// 排查卡：最近收到的钱包通知（原文）。没有待确认流水时才出现。
         ///
         /// 它回答的是"到底卡在哪一步"，而不是再给一个要处理的列表：
@@ -205,50 +280,6 @@ namespace PersonalHub.Client
                 FontAttributes = FontAttributes.Bold,
                 TextColor = Color.FromArgb("#5F5E5A"),
             });
-
-            // R26：权限名单里有包名（IsListening=true）≠ 服务真的连着。
-            // 覆盖安装后系统会解绑监听服务但保留权限开关 —— 这就是"假开"：
-            // 界面一切正常、通知却再也不进来。
-            //
-            // ServiceConnected 是进程内标记，app 刚启动、OnResume 的异步重绑回调
-            // 还没到时会短暂为 false —— 直接报"未连接"会误伤。所以只在
-            // "有探针但最新一条已经很旧"（说明确实有一阵子没收到通知）时才给警告；
-            // 重绑按钮则常驻（低调样式），任何时候点了都只是幂等请求，无害。
-            // R28：心跳改用「任意钱包通知到达时间」而不是探针表最新一条 ——
-            // 探针表现在只留疑似支付，聊天消息不再刷新它，拿它判断开会误报。
-            // 进程刚启动还没收到任何通知时（lastAt=0）一律不报，避免冷启动误伤。
-            long lastAt = PaymentCapture.LastWalletNotificationAt;
-            bool stale = lastAt > 0
-                && DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - lastAt > 6 * 3_600_000L;
-            if (!PaymentListenerHelper.ServiceConnected && stale)
-            {
-                stack.Children.Add(new Label
-                {
-                    Text = "监听服务可能已断开（更新 app 后常见）— 通知不会进来",
-                    FontSize = 11,
-                    TextColor = Color.FromArgb("#A32D2D"),
-                });
-            }
-
-            var rebind = new Button
-            {
-                Text = "重新绑定通知监听",
-                FontSize = 11,
-                HeightRequest = 30,
-                Padding = new Thickness(10, 0),
-                BackgroundColor = Color.FromArgb("#F1EFE8"),
-                TextColor = Color.FromArgb("#5F5E5A"),
-                HorizontalOptions = LayoutOptions.Start,
-            };
-            rebind.Clicked += async (_, _) =>
-            {
-                PaymentListenerHelper.RequestRebind();
-                await DisplayAlert("已请求重绑",
-                    "等 2~3 秒，随便发一条微信消息；上面的红色断开提示消失，就说明连上了。"
-                    + "聊天消息不会出现在下面的通知列表里，这是正常的。", "好");
-                await RefreshPendingPanelAsync();
-            };
-            stack.Children.Add(rebind);
 
             if (probes.Count == 0)
             {

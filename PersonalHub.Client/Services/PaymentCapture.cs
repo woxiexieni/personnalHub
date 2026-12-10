@@ -41,6 +41,13 @@ namespace PersonalHub.Client.Services
         private static long _lastWalletAt;
         public static long LastWalletNotificationAt => System.Threading.Interlocked.Read(ref _lastWalletAt);
 
+        /// <summary>
+        /// 最近任意一条通知到达时间。只用于判断监听服务是否真的活着，
+        /// 不区分钱包/聊天/系统通知；不记录正文，进程重启后从 0 开始。
+        /// </summary>
+        private static long _lastNotificationAt;
+        public static long LastNotificationAt => System.Threading.Interlocked.Read(ref _lastNotificationAt);
+
         public static void Initialize(
             LocalRecordStore<LocalPendingPay> store,
             LocalRecordStore<LocalWalletProbe>? probeStore = null)
@@ -95,10 +102,13 @@ namespace PersonalHub.Client.Services
         {
             try
             {
+                System.Threading.Interlocked.Exchange(
+                    ref _lastNotificationAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+
                 bool wallet = packageName == AlipayPkg || packageName == WechatPkg;
                 if (!wallet) return;
 
-                // 聊天消息也更新心跳：它证明监听服务活着，只是不该进探针表
+                // 钱包聊天消息也更新钱包心跳：它证明钱包通道活着，只是不该进探针表
                 System.Threading.Interlocked.Exchange(
                     ref _lastWalletAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
 

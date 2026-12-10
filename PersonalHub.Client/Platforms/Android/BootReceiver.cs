@@ -13,8 +13,8 @@ namespace PersonalHub.Client
     ///   3. MainActivity.OnResume —— 被 force-stop 之后系统不再重启粘性服务，
     ///      只能等用户重开 app 的那一下（此刻有可见 Activity，前台启动不受限）。
     ///
-    /// 不做"闹钟/JobScheduler 定时唤醒"那种土办法：它们在国产 ROM 上一样会被杀，
-    /// 却会真的耗电，而且失败时完全无声。
+    /// 通知监听服务额外注册一个 15 分钟周期 JobScheduler 自检；
+    /// 它不能突破强行停止/ROM 冻结，但能覆盖进程被系统回收后的常见静默断开。
     /// </summary>
     [BroadcastReceiver(Enabled = true, Exported = true)]
     [IntentFilter(new[]
@@ -38,8 +38,10 @@ namespace PersonalHub.Client
                 // 是两码事，只给了前者的人不该被后者的检查挡掉重绑。
                 if (intent?.Action == Intent.ActionMyPackageReplaced)
                 {
-                    PaymentListenerHelper.RequestRebind();
+                    PaymentListenerHelper.EnsureConnected(force: true);
                 }
+
+                PaymentListenerWatchdogJobService.Schedule(context);
 
                 // 用户主动关掉的总开关要尊重：关了就不拉起，不偷偷复活。
                 if (!SysConfigParam.Get(SegmentEnabledKey, SysConfigParam.Defaults.SegmentEnabled)) return;

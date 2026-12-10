@@ -1740,7 +1740,7 @@ namespace PersonalHub.Client
 
 
           public void  OnIdeaAction(IdeaActionSheet.Item item)
-        {
+           {
             switch (item.Kind)
             {   
                 case IdeaActionKind.Restore:
