@@ -117,12 +117,23 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <assembly alias="System.Windows.Forms" name="System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089" />
-  <data name="IsAutoRecordMoneyOpen" type="System.Resources.ResXNullRef, System.Windows.Forms">
-    <value />
+  <data name="about" xml:space="preserve">
+    <value>about</value>
+  </data>
+  <data name="ClickChange" xml:space="preserve">
+    <value>ClickChange</value>
+  </data>
+  <data name="IsAutoRecordMoneyOpen" xml:space="preserve">
+    <value>IsAutoRecordMoneyOpen</value>
+  </data>
+  <data name="languageChoose" xml:space="preserve">
+    <value>languageChoose</value>
   </data>
   <data name="languageSetting" xml:space="preserve">
     <value>langSetting</value>
+  </data>
+  <data name="RecordSomething" xml:space="preserve">
+    <value>RecordThinking</value>
   </data>
   <data name="Time" xml:space="preserve">
     <value>Time</value>
