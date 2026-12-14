@@ -12,10 +12,16 @@ public partial class About : ContentPage
 
     public SysConfigParam _sysConfigParam;
 
+
+
+
     public About(SysConfigParam sysConfigParam)
 	{
         _sysConfigParam = sysConfigParam;
 		InitializeComponent();
+
+        //绑定上下文
+        BindingContext = _sysConfigParam;
 
         LangPicker.ItemsSource = Enum.GetValues<SysConfigParam.LanguageType>()
             .ToArray();

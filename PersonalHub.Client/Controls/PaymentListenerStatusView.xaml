@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.Controls.PaymentListenerStatusView">
+
+    <!--
+      自动记账监听状态卡（可复用控件）。
+
+      为什么单独做成控件：以前这段是 RecordEntryPage 里一串 new Label/Button
+      动态拼出来的，状态判断和 UI 结构混在页面代码里，改一处要看两百行。
+      这里只做一件事 —— 把"服务到底连没连上"讲清楚，三种状态：
+        1) 未授权：通知使用权没开  → 灰点 + 去开启
+        2) 假开：权限开着但服务掉了 → 红点 + 去修复（关键！纯代码重连常常无效）
+        3) 已连接：绿点 + 重新检查
+
+      外部用法：XAML 里摆一个 <ctrl:PaymentListenerStatusView x:Name="..."/>
+      然后在页面 OnAppearing / 收到新通知时调用它的 Refresh()。
+      Windows 目标下内部逻辑整体编译为空，只显示一行说明。
+    -->
+    <Border Padding="12,10"
+            Stroke="#E3E0D8"
+            StrokeThickness="1"
+            BackgroundColor="White">
+        <Border.StrokeShape>
+            <RoundRectangle CornerRadius="10"/>
+        </Border.StrokeShape>
+
+        <VerticalStackLayout Spacing="6">
+
+            <!-- 标题行：圆点用 ● 字符，颜色随状态变，比 Border 圆点省事 -->
+            <HorizontalStackLayout Spacing="8">
+                <Label x:Name="DotLabel"
+                       Text="●"
+                       FontSize="16"
+                       TextColor="#8A8A8E"
+                       VerticalOptions="Center"/>
+                <Label x:Name="TitleLabel"
+                       Text="自动记账监听"
+                       FontSize="13"
+                       FontAttributes="Bold"
+                       TextColor="#2C2C2A"
+                       VerticalOptions="Center"/>
+            </HorizontalStackLayout>
+
+            <!-- 状态说明：假开时这里会明确写"关→开一次" -->
+            <Label x:Name="DetailLabel"
+                   Text=""
+                   FontSize="11"
+                   LineBreakMode="WordWrap"
+                   TextColor="#78766E"/>
+
+            <!-- 心跳：最近任意通知 / 最近钱包通知，证明服务到底活不活 -->
+            <Label x:Name="HeartbeatLabel"
+                   Text=""
+                   FontSize="11"
+                   LineBreakMode="WordWrap"
+                   TextColor="#78766E"/>
+
+            <Button x:Name="ActionBtn"
+                    Text="去开启"
+                    FontSize="11"
+                    HeightRequest="30"
+                    Padding="10,0"
+                    BackgroundColor="#F1EFE8"
+                    TextColor="#5F5E5A"
+                    HorizontalOptions="Start"
+                    Clicked="OnActionClicked"/>
+
+        </VerticalStackLayout>
+    </Border>
+</ContentView>

@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8" ?>
 <ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             xmlns:ctrl="clr-namespace:PersonalHub.Client.Controls"
              x:Class="PersonalHub.Client.RecordEntryPage"
              Title="记账">
 
@@ -43,10 +44,12 @@
                 </Grid>
             </Border>
 
-            <!-- ============ 自动记账（R12）：待确认流水 / 授权入口 ============
-                 仅 Android 渲染内容；Windows 下 code-behind 不往里加东西，
-                 这个容器始终为空。优先级摆在"今天花了"下面：抓到的流水
-                 是"你刚花的钱"，比表单更急。 -->
+            <!-- ============ 自动记账（R12）：监听状态卡 + 待确认流水 ============
+                 状态卡是独立控件（Controls/PaymentListenerStatusView），三段真状态：
+                 未授权 / 假开掉线 / 监听中。Windows 下它自己显示"仅 Android 可用"，
+                 PendingPanel 在 Windows 下仍由 code-behind 保持为空。 -->
+            <ctrl:PaymentListenerStatusView x:Name="ListenerStatusView"/>
+
             <VerticalStackLayout x:Name="PendingPanel" Spacing="8"/>
 
             <!-- ============ 支出 / 收入 ============ -->

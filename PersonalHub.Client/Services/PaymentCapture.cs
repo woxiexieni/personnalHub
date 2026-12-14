@@ -100,6 +100,12 @@ namespace PersonalHub.Client.Services
         /// </summary>
         public static void HandleNotification(string packageName, string title, string text)
         {
+            //状态绑定
+            if (!PersonalHub.Client.common.SysSet.SysConfigParam.Get(
+                 PersonalHub.Client.common.SysSet.SysConfigParam.Keys.AutoRecordMoney,
+                     PersonalHub.Client.common.SysSet.SysConfigParam.Defaults.AutoRecordMoney))
+                return;
+
             try
             {
                 System.Threading.Interlocked.Exchange(

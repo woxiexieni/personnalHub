@@ -115,14 +115,15 @@ namespace PersonalHub.Client
 #if ANDROID
             PendingPanel.Children.Clear();
 
-            if (!PaymentListenerHelper.IsListening())
-            {
-                PendingPanel.Children.Add(BuildGrantCard());
-                return;
-            }
+            // 监听状态卡现在是独立控件，自己判定三种真状态（含"假开"）。
+            // 只在 Android 上刷新；Windows 下控件构造时已显示占位说明。
+            ListenerStatusView.Refresh();
 
+            // 顺手请求一次重绑（节流在 Helper 内部）。权限没开时它会直接返回 false，
+            // 不会误触发；真正要把状态讲清楚的是上面那张卡。
             PaymentListenerHelper.EnsureConnected();
-            PendingPanel.Children.Add(BuildListenerStatusCard());
+
+            if (!PaymentListenerHelper.IsListening()) return;
 
             long minAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - 48 * 3_600_000L;
             var pending = (await _pending.GetAllAsync())
@@ -152,111 +153,6 @@ namespace PersonalHub.Client
         }
 
 #if ANDROID
-        private View BuildGrantCard()
-        {
-            var label = new Label
-            {
-                Text = "自动记账未开启。开启后，支付宝/微信的支付通知会自动抓成待确认流水，金额不用再手输。",
-                FontSize = 12,
-                LineBreakMode = LineBreakMode.WordWrap,
-                TextColor = Color.FromArgb("#78766E"),
-            };
-
-            var btn = new Button
-            {
-                Text = "去开启",
-                FontSize = 12,
-                HeightRequest = 32,
-                Padding = new Thickness(12, 0),
-                HorizontalOptions = LayoutOptions.Start,
-            };
-            btn.Clicked += (_, _) => PaymentListenerHelper.OpenListenerSettings();
-
-            var stack = new VerticalStackLayout { Spacing = 8 };
-            stack.Children.Add(label);
-            stack.Children.Add(btn);
-
-            return new Border
-            {
-                Stroke = Color.FromArgb("#E3E0D8"),
-                StrokeThickness = 1,
-                Padding = new Thickness(12, 10),
-                Content = stack,
-            };
-        }
-
-        /// <summary>
-        /// 始终显示的监听健康状态：权限、真实连接、最近通知。
-        /// 权限开着但服务没连上时，不再等到“6 小时没有钱包通知”才提示。
-        /// </summary>
-        private View BuildListenerStatusCard()
-        {
-            bool connected = PaymentListenerHelper.ServiceConnected;
-            long lastAny = PaymentCapture.LastNotificationAt;
-            long lastWallet = PaymentCapture.LastWalletNotificationAt;
-
-            string lastAnyText = lastAny > 0
-                ? Period.ToLocalTime(lastAny).ToString("MM-dd HH:mm")
-                : "进程启动后还没观测到";
-            string lastWalletText = lastWallet > 0
-                ? Period.ToLocalTime(lastWallet).ToString("MM-dd HH:mm")
-                : "还没有";
-
-            var stack = new VerticalStackLayout { Spacing = 4 };
-            stack.Children.Add(new Label
-            {
-                Text = connected ? "自动记账监听：已连接" : "自动记账监听：未连接，正在自动重连",
-                FontSize = 12,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = Color.FromArgb(connected ? "#3B6D11" : "#A32D2D"),
-            });
-            stack.Children.Add(new Label
-            {
-                Text = $"最近任意通知：{lastAnyText} · 最近钱包通知：{lastWalletText}",
-                FontSize = 11,
-                TextColor = Color.FromArgb("#78766E"),
-                LineBreakMode = LineBreakMode.WordWrap,
-            });
-
-            if (!connected)
-            {
-                stack.Children.Add(new Label
-                {
-                    Text = "通知使用权开着但监听服务未连接时，前台服务每 5 分钟检查，JobScheduler 每 15 分钟兜底重绑。",
-                    FontSize = 11,
-                    TextColor = Color.FromArgb("#78766E"),
-                    LineBreakMode = LineBreakMode.WordWrap,
-                });
-            }
-
-            var rebind = new Button
-            {
-                Text = connected ? "重新检查连接" : "立即重新连接",
-                FontSize = 11,
-                HeightRequest = 30,
-                Padding = new Thickness(10, 0),
-                BackgroundColor = Color.FromArgb("#F1EFE8"),
-                TextColor = Color.FromArgb("#5F5E5A"),
-                HorizontalOptions = LayoutOptions.Start,
-            };
-            rebind.Clicked += async (_, _) =>
-            {
-                PaymentListenerHelper.EnsureConnected(force: true);
-                await DisplayAlert("已请求重绑",
-                    "等 2~3 秒后回来看看。没有恢复的话，检查通知使用权和电池优化。", "好");
-                await RefreshPendingPanelAsync();
-            };
-            stack.Children.Add(rebind);
-
-            return new Border
-            {
-                Stroke = Color.FromArgb("#E3E0D8"),
-                StrokeThickness = 1,
-                Padding = new Thickness(12, 10),
-                Content = stack,
-            };
-        }
-
         /// <summary>
         /// 排查卡：最近收到的钱包通知（原文）。没有待确认流水时才出现。
         ///

@@ -59,6 +59,9 @@ namespace PersonalHub.Client.common.SysSet
             public const string RestoreOnce = "ph.restore.once";
             public const string LastCrash = "last_crash";
             public const string AiCachePrefix = "ph.ai.v1.";
+            //自动记账KEY
+            public const string AutoRecordMoney = "ph.payment.auto_record";
+
         }
 
         /// <summary>默认值集中一处：老用户没动过设置时，行为和以前完全一致。</summary>
@@ -75,6 +78,8 @@ namespace PersonalHub.Client.common.SysSet
             public const int TimelineMergeGap = 10;
             public const float TimelineMovedMeters = 80f;
             public const bool TimelineUseNewRules = true;
+            //自动记账
+            public const bool AutoRecordMoney = true;
         }
     }
 }

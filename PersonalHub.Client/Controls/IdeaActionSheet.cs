@@ -157,13 +157,11 @@ namespace PersonalHub.Client.Controls
                     Margin = new Thickness(0, 0, 0, 8),
                    Command=_command,
                    CommandParameter= action
-
                 };
                
                 
                 stack.Children.Add(btn);
             }
-
             var panel = new Border
             {
                 BackgroundColor = Color.FromArgb("#FAFAF8"),
