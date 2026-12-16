@@ -159,6 +159,17 @@ namespace personalHub.Server.Data
         // 读
         // ============================================================
 
+        /// <summary>按 id 取一条（含已删除行，调用方自行判断 Deleted）。</summary>
+        public Idea? Get(string id)
+        {
+            if (string.IsNullOrEmpty(id)) return null;
+            lock (_db.Sync)
+            {
+                var row = _db.Conn.Find<IdeaRow>(id);
+                return row is null ? null : ToProto(row);
+            }
+        }
+
         /// <param name="done">-1 全部 / 0 未落实 / 1 已落实。</param>
         public IReadOnlyList<Idea> List(int kind, long from, long to, bool includeDeleted, int done = -1)
         {

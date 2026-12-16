@@ -55,12 +55,22 @@ namespace PersonalHub.Client
         private readonly RecordSyncService<LocalIdea> _ideaSync;
         private readonly BlockMirrorService _mirror;
         private readonly PieceSettings _settings;
+        private readonly AiAssistService _ai;
 
         private List<GoalVm> _items = new();
         private readonly HashSet<string> _expanded = new(StringComparer.Ordinal);
         private Dictionary<string, int> _stepActualMin = new(StringComparer.Ordinal);
         private bool _busy;
         private bool _reloadPending;
+        private bool _reviewBusy;
+
+        private sealed class ReviewStepControls
+        {
+            public Entry Title { get; init; } = null!;
+            public Picker Piece { get; init; } = null!;
+            public Entry Minutes { get; init; } = null!;
+            public Editor DefinitionOfDone { get; init; } = null!;
+        }
 
         /// <summary>面板里编辑了一半的字段：面板一关就统一落盘，不依赖 Unfocused 有没有触发。</summary>
         private readonly List<Func<Task>> _sheetSaves = new();
@@ -74,7 +84,8 @@ namespace PersonalHub.Client
             RecordSyncService<LocalGoalStep> goalStepSync,
             RecordSyncService<LocalIdea> ideaSync,
             BlockMirrorService mirror,
-            PieceSettings settings)
+            PieceSettings settings,
+            AiAssistService ai)
         {
             InitializeComponent();
             _goals = goals;
@@ -86,6 +97,7 @@ namespace PersonalHub.Client
             _ideaSync = ideaSync;
             _mirror = mirror;
             _settings = settings;
+            _ai = ai;
         }
 
         protected override async void OnAppearing()
@@ -367,12 +379,27 @@ namespace PersonalHub.Client
                 };
                 ThemeLabel(invested, MutedL, MutedD);
                 stack.Children.Add(invested);
+
+                var planSummary = BuildGoalPlanSummary(item.Goal);
+                if (planSummary is not null) stack.Children.Add(planSummary);
+
                 stack.Children.Add(BuildGoalActions(item.Goal));
 
                 var table = new VerticalStackLayout { Spacing = 0 };
                 table.Children.Add(BuildStepHeader());
+                var phaseTitles = GoalPlanJson.ParsePhases(item.Goal.PhasePlanJson);
+                int lastPhase = -1;
                 foreach (var step in item.Steps)
                 {
+                    if (step.Phase > 0 && step.Phase != lastPhase)
+                    {
+                        string phaseTitle = step.Phase <= phaseTitles.Count
+                            ? phaseTitles[step.Phase - 1]
+                            : string.Empty;
+                        table.Children.Add(BuildPhaseHeader(
+                            $"阶段 {step.Phase}" + (phaseTitle.Length > 0 ? " · " + phaseTitle : string.Empty)));
+                        lastPhase = step.Phase;
+                    }
                     table.Children.Add(BuildStepRow(item.Goal, step));
                 }
                 table.Children.Add(BuildAddStepRow(item));
@@ -392,6 +419,87 @@ namespace PersonalHub.Client
                 Color.FromArgb(item.Goal.IsCurrent ? "#3D5875" : StrokeD));
 
             return border;
+        }
+
+        private View? BuildGoalPlanSummary(LocalGoal goal)
+        {
+            var phases = GoalPlanJson.ParsePhases(goal.PhasePlanJson);
+            var keyResults = GoalPlanJson.ParseKeyResults(goal.KeyResultsJson);
+            if (phases.Count == 0 && keyResults.Count == 0) return null;
+
+            var stack = new VerticalStackLayout { Spacing = 5 };
+
+            if (phases.Count > 0)
+            {
+                var route = new Label
+                {
+                    Text = "阶段：" + string.Join(" → ", phases),
+                    FontSize = 10,
+                    LineBreakMode = LineBreakMode.WordWrap,
+                };
+                ThemeLabel(route, MutedL, MutedD);
+                stack.Children.Add(route);
+            }
+
+            if (keyResults.Count > 0)
+            {
+                var heading = new Label
+                {
+                    Text = "关键结果",
+                    FontSize = 10,
+                    FontAttributes = FontAttributes.Bold,
+                };
+                ThemeLabel(heading, MutedL, MutedD);
+                stack.Children.Add(heading);
+
+                for (int i = 0; i < keyResults.Count; i++)
+                {
+                    var kr = keyResults[i];
+                    if (string.IsNullOrWhiteSpace(kr.Statement)) continue;
+
+                    var row = new Grid
+                    {
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition(GridLength.Auto),
+                            new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                        },
+                        ColumnSpacing = 6,
+                    };
+                    row.Add(Pill($"KR{i + 1}", BlueBgL, BlueFgL, BlueBgD, BlueFgD), 0);
+
+                    var detail = new VerticalStackLayout { Spacing = 1 };
+                    detail.Children.Add(new Label
+                    {
+                        Text = kr.Statement,
+                        FontSize = 11,
+                        LineBreakMode = LineBreakMode.WordWrap,
+                    });
+                    ThemeLabel((Label)detail.Children[0], TextL, TextD);
+
+                    var meta = new List<string>();
+                    if (!string.IsNullOrWhiteSpace(kr.TargetText))
+                        meta.Add("目标：" + kr.TargetText);
+                    if (!string.IsNullOrWhiteSpace(kr.Evidence))
+                        meta.Add("验收：" + kr.Evidence);
+                    if (meta.Count > 0)
+                    {
+                        var metaLabel = new Label
+                        {
+                            Text = string.Join(" · ", meta),
+                            FontSize = 9,
+                            LineBreakMode = LineBreakMode.WordWrap,
+                        };
+                        ThemeLabel(metaLabel, MutedL, MutedD);
+                        detail.Children.Add(metaLabel);
+                    }
+
+                    row.Add(detail, 1);
+                    stack.Children.Add(row);
+                }
+            }
+
+            return stack;
         }
 
         // ============================================================
@@ -415,6 +523,27 @@ namespace PersonalHub.Client
             return header;
         }
 
+        private View BuildPhaseHeader(string text)
+        {
+            var label = new Label
+            {
+                Text = text,
+                FontSize = 10,
+                FontAttributes = FontAttributes.Bold,
+            };
+            ThemeLabel(label, TextL, TextD);
+
+            var header = new Border
+            {
+                StrokeThickness = 0,
+                Padding = new Thickness(8, 6),
+                Content = label,
+            };
+            header.SetAppThemeColor(Border.BackgroundColorProperty,
+                Color.FromArgb(FoldBgL), Color.FromArgb(FoldBgD));
+            return header;
+        }
+
         private View BuildStepRow(LocalGoal goal, LocalGoalStep step)
         {
             bool current = goal.CurrentStepId == step.Id;
@@ -434,6 +563,25 @@ namespace PersonalHub.Client
                 VerticalOptions = LayoutOptions.Center,
             };
 
+            var titleCell = new VerticalStackLayout
+            {
+                Spacing = 1,
+                VerticalOptions = LayoutOptions.Center,
+                Children = { title },
+            };
+            if (!string.IsNullOrWhiteSpace(step.DefinitionOfDone))
+            {
+                var doneWhen = new Label
+                {
+                    Text = "验收：" + Shorten(step.DefinitionOfDone, 28),
+                    FontSize = 9,
+                    MaxLines = 1,
+                    LineBreakMode = LineBreakMode.TailTruncation,
+                };
+                ThemeLabel(doneWhen, MutedL, MutedD);
+                titleCell.Children.Add(doneWhen);
+            }
+
             // 已完成 / 阻塞 / 放弃的行：点名字直接看那一套只读记录。
             // 为什么只有停下来的行挂手势：这时名字不会再变，点它没有"是不是要编辑"的歧义；
             // 而且这些面板只读、不重建行，不存在抢焦点的问题。
@@ -441,7 +589,7 @@ namespace PersonalHub.Client
             {
                 var tap = new TapGestureRecognizer();
                 tap.Tapped += async (_, _) => await OpenStepSheetAsync(goal, step);
-                title.GestureRecognizers.Add(tap);
+                titleCell.GestureRecognizers.Add(tap);
             }
 
             var more = SmallButton("⋯", GrayBgL, GrayFgL, GrayBgD, GrayFgD);
@@ -452,7 +600,7 @@ namespace PersonalHub.Client
             more.Clicked += async (_, _) => await OpenStepSheetAsync(goal, step);
 
             var stack = new VerticalStackLayout { Spacing = 4 };
-            stack.Children.Add(StepGrid(title, BuildStatusCell(step), more));
+            stack.Children.Add(StepGrid(titleCell, BuildStatusCell(step), more));
 
             var border = new Border
             {
@@ -602,6 +750,8 @@ namespace PersonalHub.Client
                     Status = string.IsNullOrEmpty(item.Goal.CurrentStepId) ? 1 : 0,
                     PieceCode = "work",
                     EstimateMin = 0,
+                    DefinitionOfDone = string.Empty,
+                    Phase = item.Steps.Count == 0 ? 1 : Math.Max(1, item.Steps.Max(s => s.Phase)),
                     SortOrder = item.Steps.Count == 0 ? 10 : item.Steps.Max(s => s.SortOrder) + 10,
                     CreatedAt = now,
                     UpdatedAt = now,
@@ -705,6 +855,27 @@ namespace PersonalHub.Client
             estimate.Completed += async (_, _) => await SaveEstimateAsync();
             _sheetSaves.Add(SaveEstimateAsync);
             SheetContent.Children.Add(SheetFieldRow("预计", estimate));
+
+            var doneWhen = new Editor
+            {
+                Text = step.DefinitionOfDone,
+                Placeholder = "怎么算做完：留下可检查的结果",
+                MaxLength = 500,
+                FontSize = 12,
+                HeightRequest = 62,
+            };
+            async Task SaveDoneWhenAsync()
+            {
+                string next = (doneWhen.Text ?? string.Empty).Trim();
+                if (next == step.DefinitionOfDone) return;
+                step.DefinitionOfDone = next;
+                TouchStep(step);
+                await _goalSteps.UpdateAsync(step);
+                _ = _goalStepSync.SyncAsync();
+            }
+            doneWhen.Unfocused += async (_, _) => await SaveDoneWhenAsync();
+            _sheetSaves.Add(SaveDoneWhenAsync);
+            SheetContent.Children.Add(SheetFieldRow("验收", doneWhen));
 
             // ---- 截止日期：选择器，不是文本框 ----
             // 也不给"设截止"开关：不选就是没有截止日（库里 0），多一个开关就是多一步。
@@ -1039,6 +1210,9 @@ namespace PersonalHub.Client
 
             if (step.EstimateMin > 0)
                 SheetContent.Children.Add(ReadonlyRow("预计", Hours(step.EstimateMin)));
+
+            if (!string.IsNullOrWhiteSpace(step.DefinitionOfDone))
+                SheetContent.Children.Add(ReadonlyRow("验收", step.DefinitionOfDone));
 
             if (step.Deadline > 0)
                 SheetContent.Children.Add(ReadonlyRow("截止",
@@ -1561,7 +1735,432 @@ namespace PersonalHub.Client
             };
             row.Children.Add(complete);
 
-            return row;
+            var wrap = new VerticalStackLayout { Spacing = 6 };
+            wrap.Children.Add(row);
+
+            var review = SmallButton("AI 复盘 / 下一阶段", BlueBgL, BlueFgL, BlueBgD, BlueFgD);
+            review.FontSize = 10;
+            review.HeightRequest = 30;
+            review.HorizontalOptions = LayoutOptions.Start;
+            review.Clicked += async (_, _) => await OpenReviewSheetAsync(goal);
+            wrap.Children.Add(review);
+
+            return wrap;
+        }
+
+        // ============================================================
+        // AI 复盘 / 下一阶段：先展示建议，用户确认后才追加步骤
+        // ============================================================
+
+        private async Task OpenReviewSheetAsync(LocalGoal goal)
+        {
+            if (_reviewBusy) return;
+            _reviewBusy = true;
+
+            SheetTitle.Text = "AI 复盘 · " + Shorten(goal.Title, 16);
+            SheetContent.Children.Clear();
+            _sheetSaves.Clear();
+            SheetContent.Children.Add(new ActivityIndicator
+            {
+                IsRunning = true,
+                Color = Color.FromArgb(BlueFgL),
+                HorizontalOptions = LayoutOptions.Center,
+                Margin = new Thickness(0, 18),
+            });
+            SheetContent.Children.Add(new Label
+            {
+                Text = "正在读取步骤状态与最近时间块…",
+                FontSize = 12,
+                HorizontalTextAlignment = TextAlignment.Center,
+            });
+
+            try
+            {
+                await ShowSheetAsync();
+                var result = await _ai.ReviewGoalAsync(goal.Id);
+                if (!SheetHost.IsVisible) return;
+
+                if (!result.Ok)
+                {
+                    ShowReviewError(result.Message);
+                    return;
+                }
+
+                ShowReviewResult(goal, result);
+            }
+            catch (Exception ex)
+            {
+                if (SheetHost.IsVisible) ShowReviewError(ex.Message);
+            }
+            finally
+            {
+                _reviewBusy = false;
+            }
+        }
+
+        private void ShowReviewError(string message)
+        {
+            SheetTitle.Text = "这次没复盘出来";
+            SheetContent.Children.Clear();
+            SheetContent.Children.Add(SheetSection(
+                string.IsNullOrWhiteSpace(message) ? "可以稍后再试。" : message));
+            var close = SheetButton("关闭", GrayBgL, GrayFgL, GrayBgD, GrayFgD);
+            close.Clicked += async (_, _) => await HideSheetAsync();
+            SheetContent.Children.Add(close);
+        }
+
+        private void ShowReviewResult(LocalGoal goal, AiGoalReviewResult result)
+        {
+            SheetTitle.Text = "AI 复盘 · " + Shorten(goal.Title, 16);
+            SheetContent.Children.Clear();
+            _sheetSaves.Clear();
+
+            SheetContent.Children.Add(SheetSection("本次复盘"));
+            var summary = new Label
+            {
+                Text = result.Summary,
+                FontSize = 12,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+            ThemeLabel(summary, TextL, TextD);
+            SheetContent.Children.Add(summary);
+
+            if (result.Advice.Count > 0)
+            {
+                SheetContent.Children.Add(SheetSection("具体建议"));
+                foreach (string line in result.Advice)
+                {
+                    var advice = new Label
+                    {
+                        Text = "· " + line,
+                        FontSize = 12,
+                        LineBreakMode = LineBreakMode.WordWrap,
+                    };
+                    ThemeLabel(advice, TextL, TextD);
+                    SheetContent.Children.Add(advice);
+                }
+            }
+
+            if (result.NextSteps.Count == 0 || string.IsNullOrWhiteSpace(result.NextPhaseTitle))
+            {
+                SheetContent.Children.Add(SheetSection("本次不建议开启下一阶段"));
+                var close = SheetButton("关闭，不改目标", GrayBgL, GrayFgL, GrayBgD, GrayFgD);
+                close.Clicked += async (_, _) => await HideSheetAsync();
+                SheetContent.Children.Add(close);
+                return;
+            }
+
+            SheetContent.Children.Add(SheetSection("下一阶段草案"));
+
+            var phaseTitle = new Entry
+            {
+                Text = result.NextPhaseTitle,
+                Placeholder = "下一阶段名称",
+                MaxLength = 40,
+                FontSize = 12,
+                HeightRequest = 38,
+            };
+            SheetContent.Children.Add(SheetFieldRow("阶段", phaseTitle));
+
+            var stepControls = result.NextSteps
+                .Take(4)
+                .Select(NewReviewStepControls)
+                .ToList();
+            if (stepControls.Count == 0)
+                stepControls.Add(NewReviewStepControls(new AiGoalStepDraft()));
+
+            var stepsHost = new VerticalStackLayout { Spacing = 8 };
+            SheetContent.Children.Add(stepsHost);
+
+            void RenderSteps()
+            {
+                stepsHost.Children.Clear();
+                for (int i = 0; i < stepControls.Count; i++)
+                {
+                    var control = stepControls[i];
+                    int index = i;
+
+                    var remove = SmallButton("删除", RedBgL, RedFgL, RedBgD, RedFgD);
+                    remove.IsVisible = stepControls.Count > 1;
+                    remove.Clicked += (_, _) =>
+                    {
+                        if (stepControls.Count <= 1) return;
+                        stepControls.Remove(control);
+                        RenderSteps();
+                    };
+
+                    var head = new Grid
+                    {
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition(GridLength.Star),
+                            new ColumnDefinition(GridLength.Auto),
+                        },
+                    };
+                    var heading = new Label
+                    {
+                        Text = $"步骤 {index + 1}",
+                        FontSize = 10,
+                        FontAttributes = FontAttributes.Bold,
+                    };
+                    ThemeLabel(heading, MutedL, MutedD);
+                    head.Add(heading, 0);
+                    head.Add(remove, 1);
+
+                    var box = new Border
+                    {
+                        StrokeThickness = 1,
+                        Padding = new Thickness(8, 6),
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 6,
+                            Children =
+                            {
+                                head,
+                                SheetFieldRow("名称", control.Title),
+                                SheetFieldRow("事情片", control.Piece),
+                                SheetFieldRow("预计", control.Minutes),
+                                SheetFieldRow("验收", control.DefinitionOfDone),
+                            },
+                        },
+                    };
+                    box.SetAppThemeColor(Border.StrokeProperty,
+                        Color.FromArgb(StrokeL), Color.FromArgb(StrokeD));
+                    box.SetAppThemeColor(Border.BackgroundColorProperty,
+                        Color.FromArgb(FoldBgL), Color.FromArgb(FoldBgD));
+                    stepsHost.Children.Add(box);
+                }
+
+                var add = SmallButton("＋ 添加步骤", GreenBgL, GreenFgL, GreenBgD, GreenFgD);
+                add.IsEnabled = stepControls.Count < 6;
+                add.HorizontalOptions = LayoutOptions.Start;
+                add.Clicked += (_, _) =>
+                {
+                    if (stepControls.Count >= 6) return;
+                    stepControls.Add(NewReviewStepControls(new AiGoalStepDraft()));
+                    RenderSteps();
+                };
+                stepsHost.Children.Add(add);
+            }
+            RenderSteps();
+
+            var validation = new Label
+            {
+                Text = string.Empty,
+                FontSize = 11,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+            validation.SetAppThemeColor(Label.TextColorProperty,
+                Color.FromArgb(RedFgL), Color.FromArgb(RedFgD));
+            SheetContent.Children.Add(validation);
+
+            var apply = SheetButton("采用下一阶段", BlueBgL, "#FFFFFF", BlueBgD, BlueFgD);
+            apply.Clicked += async (_, _) =>
+            {
+                var phase = ReadReviewPhase(phaseTitle, stepControls, out string error);
+                if (phase is null)
+                {
+                    validation.Text = error;
+                    return;
+                }
+
+                var applied = await ApplyNextPhaseAsync(goal, phase.Title, phase.Steps);
+                if (!applied.Ok)
+                {
+                    validation.Text = applied.Error;
+                    return;
+                }
+
+                await HideSheetAsync();
+                StatusLabel.Text = $"已追加阶段「{phase.Title}」，共 {phase.Steps.Count} 个步骤。";
+            };
+            SheetContent.Children.Add(apply);
+
+            var keep = SheetButton("关闭，不改目标", GrayBgL, GrayFgL, GrayBgD, GrayFgD);
+            keep.Clicked += async (_, _) => await HideSheetAsync();
+            SheetContent.Children.Add(keep);
+        }
+
+        private ReviewStepControls NewReviewStepControls(AiGoalStepDraft step)
+        {
+            string canonical = Pieces.Canonical(step.PieceCode);
+            var picker = new Picker
+            {
+                FontSize = 12,
+                HeightRequest = 38,
+            };
+            int selected = 0;
+            for (int i = 0; i < Pieces.All.Count; i++)
+            {
+                picker.Items.Add(_settings.DisplayName(Pieces.All[i].Code));
+                if (string.Equals(Pieces.All[i].Code, canonical, StringComparison.Ordinal))
+                    selected = i;
+            }
+            picker.SelectedIndex = selected;
+
+            return new ReviewStepControls
+            {
+                Title = new Entry
+                {
+                    Text = step.Title,
+                    Placeholder = "步骤名称",
+                    MaxLength = 120,
+                    FontSize = 12,
+                    HeightRequest = 38,
+                },
+                Piece = picker,
+                Minutes = new Entry
+                {
+                    Text = step.EstimateMin > 0 ? step.EstimateMin.ToString() : "30",
+                    Placeholder = "分钟",
+                    Keyboard = Keyboard.Numeric,
+                    MaxLength = 4,
+                    FontSize = 12,
+                    HeightRequest = 38,
+                },
+                DefinitionOfDone = new Editor
+                {
+                    Text = step.DefinitionOfDone,
+                    Placeholder = "完成后能看到或检查的结果",
+                    MaxLength = 500,
+                    FontSize = 12,
+                    HeightRequest = 62,
+                },
+            };
+        }
+
+        private sealed record ReviewPhaseDraft(string Title, List<AiGoalStepDraft> Steps);
+
+        private ReviewPhaseDraft? ReadReviewPhase(
+            Entry phaseTitle,
+            IReadOnlyList<ReviewStepControls> controls,
+            out string error)
+        {
+            error = string.Empty;
+            string title = (phaseTitle.Text ?? string.Empty).Trim();
+            if (title.Length == 0)
+            {
+                error = "下一阶段名称不能为空。";
+                return null;
+            }
+
+            var steps = new List<AiGoalStepDraft>();
+            foreach (var control in controls)
+            {
+                string stepTitle = (control.Title.Text ?? string.Empty).Trim();
+                string doneWhen = (control.DefinitionOfDone.Text ?? string.Empty).Trim();
+                string minuteText = (control.Minutes.Text ?? string.Empty).Trim();
+                if (stepTitle.Length == 0 && doneWhen.Length == 0 && minuteText.Length == 0) continue;
+
+                if (stepTitle.Length == 0)
+                {
+                    error = "步骤名称不能为空。";
+                    return null;
+                }
+                if (doneWhen.Length == 0)
+                {
+                    error = "每个步骤都要写一条可检查的完成标准。";
+                    return null;
+                }
+                if (!int.TryParse(minuteText, out int minutes) || minutes < 5 || minutes > 1440)
+                {
+                    error = "步骤预计时间需要填 5~1440 分钟。";
+                    return null;
+                }
+
+                int pieceIndex = control.Piece.SelectedIndex;
+                string piece = pieceIndex >= 0 && pieceIndex < Pieces.All.Count
+                    ? Pieces.All[pieceIndex].Code
+                    : "work";
+                steps.Add(new AiGoalStepDraft
+                {
+                    Title = stepTitle,
+                    PieceCode = piece,
+                    EstimateMin = minutes,
+                    DefinitionOfDone = doneWhen,
+                });
+            }
+
+            if (steps.Count == 0)
+            {
+                error = "至少保留一个步骤。";
+                return null;
+            }
+
+            return new ReviewPhaseDraft(title, steps);
+        }
+
+        private async Task<(bool Ok, string Error)> ApplyNextPhaseAsync(
+            LocalGoal goal,
+            string phaseTitle,
+            IReadOnlyList<AiGoalStepDraft> drafts)
+        {
+            try
+            {
+                var existing = (await _goalSteps.GetAllAsync())
+                    .Where(s => !s.Deleted && s.GoalId == goal.Id)
+                    .ToList();
+
+                int nextPhase = existing.Count == 0
+                    ? 1
+                    : Math.Max(1, existing.Max(s => s.Phase)) + 1;
+                int maxSort = existing.Count == 0 ? 0 : existing.Max(s => s.SortOrder);
+                bool hasActive = existing.Any(s => s.Status == 1);
+                bool hasLiveCurrent = !string.IsNullOrEmpty(goal.CurrentStepId)
+                    && existing.Any(s => s.Id == goal.CurrentStepId
+                        && s.Status is 0 or 1 or 4);
+                bool assignCurrent = !hasLiveCurrent && !hasActive;
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                string firstId = string.Empty;
+                for (int i = 0; i < drafts.Count; i++)
+                {
+                    var source = drafts[i];
+                    var step = new LocalGoalStep
+                    {
+                        Id = Guid.NewGuid().ToString("N"),
+                        GoalId = goal.Id,
+                        Title = source.Title,
+                        Status = assignCurrent && i == 0 ? 1 : 0,
+                        PieceCode = Pieces.Canonical(source.PieceCode),
+                        EstimateMin = source.EstimateMin,
+                        DefinitionOfDone = source.DefinitionOfDone,
+                        Phase = nextPhase,
+                        SourceIdeaId = string.Empty,
+                        SortOrder = maxSort + (i + 1) * 10,
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                        Deleted = false,
+                        Synced = false,
+                        SyncedAt = 0,
+                    };
+                    if (i == 0) firstId = step.Id;
+                    await _goalSteps.InsertAsync(step);
+                }
+
+                if (assignCurrent)
+                {
+                    goal.CurrentStepId = firstId;
+                    goal.NextStep = drafts[0].Title;
+                }
+
+                var phases = GoalPlanJson.ParsePhases(goal.PhasePlanJson);
+                while (phases.Count < nextPhase)
+                    phases.Add($"阶段 {phases.Count + 1}");
+                phases[nextPhase - 1] = phaseTitle;
+                goal.PhasePlanJson = GoalPlanJson.SerializePhases(phases);
+
+                TouchGoal(goal);
+                await _goals.UpdateAsync(goal);
+                _ = _goalStepSync.SyncAsync();
+                _ = _goalSync.SyncAsync();
+                await ReloadAsync();
+                return (true, string.Empty);
+            }
+            catch (Exception ex)
+            {
+                return (false, "写入失败：" + ex.Message);
+            }
         }
 
         // ============================================================

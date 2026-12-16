@@ -140,6 +140,8 @@ namespace personalHub.Server.Data
             // R16：目标来源 / 当前小项；时间块挂到具体小项。
             EnsureColumn("goals",   "source_idea_id",  "TEXT NOT NULL DEFAULT ''", "''");
             EnsureColumn("goals",   "current_step_id", "TEXT NOT NULL DEFAULT ''", "''");
+            EnsureColumn("goals",   "key_results_json", "TEXT NOT NULL DEFAULT ''", "''");
+            EnsureColumn("goals",   "phase_plan_json",  "TEXT NOT NULL DEFAULT ''", "''");
             EnsureColumn("blocks",  "goal_step_id",    "TEXT NOT NULL DEFAULT ''", "''");
 
             // R18：小项 deadline / 阻塞放弃原因 / 成果链接 / 完成时刻。
@@ -148,6 +150,8 @@ namespace personalHub.Server.Data
             EnsureColumn("goal_steps", "reason",       "TEXT NOT NULL DEFAULT ''",   "''");
             EnsureColumn("goal_steps", "artifact_uri", "TEXT NOT NULL DEFAULT ''",   "''");
             EnsureColumn("goal_steps", "completed_at", "INTEGER NOT NULL DEFAULT 0", "0");
+            EnsureColumn("goal_steps", "definition_of_done", "TEXT NOT NULL DEFAULT ''", "''");
+            EnsureColumn("goal_steps", "phase",        "INTEGER NOT NULL DEFAULT 0", "0");
 
             // R7.2：事件卡挂问题卡。老行补空串（NULL 穿进 string 字段会变成空引用）。
             EnsureColumn("things",  "problem_id", "TEXT NOT NULL DEFAULT ''", "''");

@@ -163,6 +163,41 @@
 
         </VerticalStackLayout>
 
+        <!-- AI 目标拆解面板：不跳页，预览、修改、确认都在当前页完成。 -->
+        <Grid x:Name="AiSheetHost" Grid.RowSpan="3" IsVisible="False"
+              Margin="-12,-10,-12,-12" BackgroundColor="#66000000" ZIndex="20">
+            <Grid.GestureRecognizers>
+                <TapGestureRecognizer Tapped="OnAiSheetBackdropTapped"/>
+            </Grid.GestureRecognizers>
+
+            <Border x:Name="AiSheetCard"
+                    VerticalOptions="End"
+                    StrokeThickness="0"
+                    BackgroundColor="#FFFFFF"
+                    Padding="16,10,16,18">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="18,18,0,0"/>
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnAiSheetCardTapped"/>
+                </Border.GestureRecognizers>
+
+                <Grid RowDefinitions="Auto,*" RowSpacing="8">
+                    <BoxView Grid.Row="0" HeightRequest="4" WidthRequest="38" CornerRadius="2"
+                             Color="#D8D5CC" HorizontalOptions="Center" VerticalOptions="Center"/>
+                    <ScrollView x:Name="AiSheetScroll" Grid.Row="1"
+                                VerticalScrollBarVisibility="Always">
+                        <VerticalStackLayout Spacing="10">
+                            <Label x:Name="AiSheetTitle" Text="" FontSize="15"
+                                   FontAttributes="Bold" TextColor="#2C2C2A"
+                                   LineBreakMode="WordWrap"/>
+                            <VerticalStackLayout x:Name="AiSheetBody" Spacing="10"/>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </Grid>
+            </Border>
+        </Grid>
+
     </Grid>
 
 </ContentPage>

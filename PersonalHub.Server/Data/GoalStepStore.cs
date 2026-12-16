@@ -48,6 +48,7 @@ namespace personalHub.Server.Data
             s.SourceIdeaId = (s.SourceIdeaId ?? string.Empty).Trim();
             s.Reason = (s.Reason ?? string.Empty).Trim();
             s.ArtifactUri = (s.ArtifactUri ?? string.Empty).Trim();
+            s.DefinitionOfDone = (s.DefinitionOfDone ?? string.Empty).Trim();
 
             if (s.GoalId.Length == 0) return GoalStepSaveResult.Fail("小项缺少目标");
             if (s.Title.Length == 0) return GoalStepSaveResult.Fail("小项名称不能为空");
@@ -55,6 +56,8 @@ namespace personalHub.Server.Data
             if (s.Status < 0 || s.Status > 4) s.Status = 0;
             if (s.EstimateMin < 0) return GoalStepSaveResult.Fail("预计时间不能为负");
             if (s.EstimateMin > 1440) return GoalStepSaveResult.Fail("小项预计时间不能超过 24 小时");
+            if (s.DefinitionOfDone.Length > 500) return GoalStepSaveResult.Fail("完成标准不能超过 500 字");
+            if (s.Phase < 0) s.Phase = 0;
 
             lock (_db.Sync)
             {
@@ -62,6 +65,13 @@ namespace personalHub.Server.Data
                 if (old is not null && old.UpdatedAt != 0 && s.UpdatedAt < old.UpdatedAt)
                 {
                     return GoalStepSaveResult.Fail("版本冲突（conflict）：服务端已有更新的数据");
+                }
+
+                // 旧版客户端不带新字段时保留已有值，避免普通状态变更抹掉验收标准。
+                if (old is not null)
+                {
+                    if (!s.HasDefinitionOfDone) s.DefinitionOfDone = old.DefinitionOfDone ?? string.Empty;
+                    if (!s.HasPhase) s.Phase = old.Phase;
                 }
 
                 var row = ToRow(s);
@@ -101,6 +111,8 @@ namespace personalHub.Server.Data
             Reason = s.Reason,
             ArtifactUri = s.ArtifactUri,
             CompletedAt = s.CompletedAt,
+            DefinitionOfDone = s.DefinitionOfDone,
+            Phase = s.Phase,
             SortOrder = s.SortOrder,
             CreatedAt = s.CreatedAt,
             UpdatedAt = s.UpdatedAt,
@@ -120,6 +132,8 @@ namespace personalHub.Server.Data
             Reason = r.Reason ?? string.Empty,
             ArtifactUri = r.ArtifactUri ?? string.Empty,
             CompletedAt = r.CompletedAt,
+            DefinitionOfDone = r.DefinitionOfDone ?? string.Empty,
+            Phase = r.Phase,
             SortOrder = r.SortOrder,
             CreatedAt = r.CreatedAt,
             UpdatedAt = r.UpdatedAt,

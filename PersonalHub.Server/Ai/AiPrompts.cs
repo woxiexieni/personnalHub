@@ -8,6 +8,31 @@ namespace personalHub.Server.Ai
     /// <summary>模型返回且**已通过校验**的一条下一步建议。</summary>
     public sealed record StepOption(string Action, string PieceCode, int Minutes);
 
+    public sealed record PromptGoalKeyResult(
+        string Statement, string TargetText, int TargetValue, string Unit, string Evidence);
+
+    public sealed record PromptGoalStep(
+        string Title, string PieceCode, int EstimateMin, string DefinitionOfDone);
+
+    public sealed record PromptGoalDraft(
+        string Objective,
+        string PhaseTitle,
+        IReadOnlyList<string> Phases,
+        IReadOnlyList<PromptGoalKeyResult> KeyResults,
+        IReadOnlyList<PromptGoalStep> Steps,
+        IReadOnlyList<string> Assumptions);
+
+    public sealed record PromptGoalDecompose(
+        bool NeedsClarification,
+        string Question,
+        PromptGoalDraft? Draft);
+
+    public sealed record PromptGoalReview(
+        string Summary,
+        IReadOnlyList<string> Advice,
+        string NextPhaseTitle,
+        IReadOnlyList<PromptGoalStep> NextSteps);
+
     /// <summary>已通过校验的一个模式提议（evidence 是原文回填，不是模型写的）。</summary>
     public sealed record Proposal(
         string Title, string Trigger, string OldResponse, string NewResponse,
@@ -144,6 +169,292 @@ namespace personalHub.Server.Ai
                 .GroupBy(o => o.Action, StringComparer.Ordinal)
                 .Select(g => g.First())
                 .ToList();
+        }
+
+        // ============================================================
+        // A2. 未成形计划 → 可编辑目标草案
+        // ============================================================
+
+        private static readonly string[] GoalPieceCodes =
+            { "work", "code", "sleep", "daily", "entertain", "sport" };
+
+        private static readonly IReadOnlyDictionary<string, string> GoalPieceNames =
+            new Dictionary<string, string>(StringComparer.Ordinal)
+            {
+                ["work"] = "赚钱 / 工作",
+                ["code"] = "折腾 / 写代码 / 学习",
+                ["sleep"] = "睡觉",
+                ["daily"] = "日常",
+                ["entertain"] = "娱乐",
+                ["sport"] = "运动",
+            };
+
+        public static (string System, string User) DecomposeGoal(Idea idea, string note)
+        {
+            const string system = """
+                你是一个务实的行动计划拆解员。用户只有一条还没想清楚的长期想法，你要把它变成一个
+                可执行、可验收、不会靠幻想推进的目标草案。
+
+                硬性要求：
+                1. objective 只有一个，必须是可检查方向的结果句，不超过 60 字；不要写口号。
+                2. key_results 1~3 条，每条是“结果”而不是任务；必须给出可观察的证据。
+                   statement 不超过 80 字；target_text 写清目标值（如“连续 4 周”“完成 1 套”），
+                   evidence 写清拿什么验收（链接、文件、记录、清单等）。
+                3. phases 给 3~5 个大致阶段，phase_title 只放当前阶段标题。
+                4. steps 只展开当前阶段的 2~5 个具体步骤，不把后面阶段全部拆成待办。
+                   每步都要有可独立完成的 title、预计分钟分钟数和 definition_of_done。
+                   definition_of_done 必须是“做完后能看到/检查的具体结果”，不是“理解”“努力”“尽量”。
+                5. 每个步骤预计时间只能取 5/15/30/45/60/90/120/180 分钟之一；
+                   piece 只能从给定列表里选。
+                6. 不编造用户没说过的截止日期、考试分数、粉丝数、收入、历史数据或能力。
+                   信息不完整但可以合理假设时，把假设写进 assumptions 后继续给草案。
+                7. 只有缺少一个会导致方向完全错误的关键信息时才问一个问题：
+                   needs_clarification=true，question 不超过 60 字，其余字段留空。
+                   能合理假设就不要问；不要连续追问。
+                8. 只输出 JSON，不输出 Markdown 或解释。
+
+                JSON 格式：
+                {"needs_clarification":false,"question":"","objective":"...","phase_title":"...",
+                 "phases":["...","...","..."],
+                 "key_results":[{"statement":"...","target_text":"...","target_value":0,"unit":"","evidence":"..."}],
+                 "assumptions":["..."],
+                 "steps":[{"title":"...","piece":"work","minutes":30,"definition_of_done":"..."}]}
+                """;
+
+            var sb = new StringBuilder();
+            sb.AppendLine("用户记下的长期想法原文：");
+            sb.AppendLine(OneLine(idea.Text, 1500));
+            if (!string.IsNullOrWhiteSpace(note))
+            {
+                sb.AppendLine();
+                sb.AppendLine("用户对澄清问题的补充：");
+                sb.AppendLine(OneLine(note, 500));
+            }
+            sb.AppendLine();
+            sb.AppendLine("可用的事情片（piece 只能从这里选）：" + GoalPieceList());
+            return (system, sb.ToString());
+        }
+
+        /// <summary>
+        /// 校验拆解草案。宁可整份不返回，也不把编造的片、空验收或几十个步骤写进目标。
+        /// </summary>
+        public static PromptGoalDecompose ParseDecomposeGoal(string raw)
+        {
+            var empty = new PromptGoalDecompose(false, string.Empty, null);
+            if (!TryRoot(raw, out var root)) return empty;
+
+            if (Bool(root, "needs_clarification"))
+            {
+                string question = OneLine(Str(root, "question"), 100, ellipsis: true);
+                return question.Length == 0 ? empty : new PromptGoalDecompose(true, question, null);
+            }
+
+            string objective = OneLine(Str(root, "objective"), 60, ellipsis: true);
+            if (objective.Length == 0) return empty;
+
+            var keyResults = new List<PromptGoalKeyResult>();
+            if (root.TryGetProperty("key_results", out var krArr) && krArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in krArr.EnumerateArray())
+                {
+                    string statement = OneLine(Str(el, "statement"), 80, ellipsis: true);
+                    if (statement.Length == 0) continue;
+
+                    int targetValue = Math.Clamp(Int(el, "target_value"), 0, 1_000_000);
+                    string unit = OneLine(Str(el, "unit"), 16);
+                    string targetText = OneLine(Str(el, "target_text"), 60, ellipsis: true);
+                    if (targetText.Length == 0 && targetValue > 0)
+                        targetText = targetValue + (unit.Length > 0 ? " " + unit : string.Empty);
+
+                    string evidence = OneLine(Str(el, "evidence"), 100, ellipsis: true);
+                    if (evidence.Length == 0) continue;
+
+                    keyResults.Add(new PromptGoalKeyResult(
+                        statement, targetText, targetValue, unit, evidence));
+                    if (keyResults.Count >= 3) break;
+                }
+            }
+            if (keyResults.Count == 0) return empty;
+
+            string phaseTitle = OneLine(Str(root, "phase_title"), 30, ellipsis: true);
+            var phases = new List<string>();
+            if (root.TryGetProperty("phases", out var phaseArr) && phaseArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in phaseArr.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.String) continue;
+                    string p = OneLine(el.GetString(), 30, ellipsis: true);
+                    if (p.Length == 0 || phases.Contains(p)) continue;
+                    phases.Add(p);
+                    if (phases.Count >= 5) break;
+                }
+            }
+
+            if (phaseTitle.Length == 0 && phases.Count > 0) phaseTitle = phases[0];
+            if (phaseTitle.Length == 0) return empty;
+            if (!phases.Contains(phaseTitle))
+            {
+                phases.Insert(0, phaseTitle);
+                if (phases.Count > 5) phases.RemoveAt(phases.Count - 1);
+            }
+
+            var steps = ParseGoalStepArray(root, "steps", 5);
+            if (steps.Count == 0) return empty;
+
+            var assumptions = new List<string>();
+            if (root.TryGetProperty("assumptions", out var assumptionsArr)
+                && assumptionsArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in assumptionsArr.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.String) continue;
+                    string a = OneLine(el.GetString(), 100, ellipsis: true);
+                    if (a.Length == 0 || assumptions.Contains(a)) continue;
+                    assumptions.Add(a);
+                    if (assumptions.Count >= 4) break;
+                }
+            }
+
+            return new PromptGoalDecompose(false, string.Empty, new PromptGoalDraft(
+                objective, phaseTitle, phases, keyResults, steps, assumptions));
+        }
+
+        // ============================================================
+        // A3. 基于真实执行记录复盘，必要时起草下一阶段
+        // ============================================================
+
+        public static (string System, string User) ReviewGoal(
+            Goal goal,
+            IReadOnlyList<GoalStep> steps,
+            IReadOnlyList<Block> blocks30d)
+        {
+            const string system = """
+                你是一个基于记录做复盘的执行分析员。你只能使用给定事实，不能把“计划过”当成“做过”，
+                也不能因为用户失败就批评或鼓励。
+
+                任务：做一次短复盘，并判断是否适合起草下一阶段。
+
+                硬性要求：
+                1. summary 用一句话归纳真实状态，不超过 80 字，必须引用至少一个实际状态或时间事实。
+                2. advice 给 1~3 条，每条不超过 80 字；动作必须具体，可从“继续当前步 / 拆分步骤 /
+                   调整预计时间 / 暂停 / 开始下一阶段”中选择，不要空泛鸡汤。
+                3. 只有当前阶段的所有步骤都已完成或明确放弃，或者目标还没有步骤时，
+                   才允许给 next_phase_title 和 2~4 个 next_phase_steps。
+                   当前仍有待办、进行中或阻塞步骤时，next_phase_title 和 next_phase_steps 必须为空，
+                   应针对当前步骤给建议。
+                4. next_phase_steps 的每一步都必须有具体 title、合法 piece、固定档分钟数和
+                   可检查的 definition_of_done；不要一次展开多个未来阶段。
+                5. 如果原目标写有阶段路线，下一阶段标题优先沿用路线里的下一项，除非实际记录表明需要调整。
+                6. 不编造任何记录里没有的时间、次数、完成结果或原因。材料太少就直接说太少。
+                7. 绝不把任何步骤自动视为完成，也不输出“已替你完成”。
+                8. 只输出 JSON。
+
+                JSON 格式：
+                {"summary":"...","advice":["..."],"next_phase_title":"",
+                 "next_phase_steps":[{"title":"...","piece":"work","minutes":30,"definition_of_done":"..."}]}
+                """;
+
+            var sb = new StringBuilder();
+            sb.AppendLine($"目标：{OneLine(goal.Title, 80)}");
+            sb.AppendLine($"目标状态：{(goal.Status == 1 ? "暂停" : goal.Status == 0 ? "进行中" : "其他")}");
+            sb.AppendLine($"累计投入（全部时间）：{Math.Max(0, goal.TotalMinutes)} 分钟");
+
+            string krs = OneLine(goal.KeyResultsJson, 1200);
+            if (krs.Length > 0) sb.AppendLine("关键结果（JSON）：" + krs);
+
+            string phases = OneLine(goal.PhasePlanJson, 500);
+            if (phases.Length > 0) sb.AppendLine("阶段路线（JSON）：" + phases);
+
+            var minutesByStep = blocks30d
+                .Where(b => !string.IsNullOrEmpty(b.GoalStepId))
+                .GroupBy(b => b.GoalStepId!, StringComparer.Ordinal)
+                .ToDictionary(
+                    g => g.Key,
+                    g => g.Sum(x => Math.Max(0, x.DurationMin)),
+                    StringComparer.Ordinal);
+
+            sb.AppendLine();
+            sb.AppendLine("全部步骤（按阶段与顺序）：");
+            if (steps.Count == 0)
+            {
+                sb.AppendLine("- 还没有步骤");
+            }
+            else
+            {
+                foreach (var s in steps.OrderBy(x => x.Phase).ThenBy(x => x.SortOrder).ThenBy(x => x.CreatedAt))
+                {
+                    minutesByStep.TryGetValue(s.Id, out int actual);
+                    string status = s.Status switch
+                    {
+                        1 => "进行中",
+                        2 => "已完成",
+                        3 => "已放弃",
+                        4 => "阻塞",
+                        _ => "待办",
+                    };
+                    sb.AppendLine(
+                        $"- 阶段 {(s.Phase > 0 ? s.Phase : 1)}｜{status}｜{OneLine(s.Title, 100)}｜" +
+                        $"预计 {s.EstimateMin} 分｜近30天实际 {actual} 分｜" +
+                        $"验收：{OneLine(s.DefinitionOfDone, 120)}" +
+                        (!string.IsNullOrWhiteSpace(s.Reason) ? $"｜原因：{OneLine(s.Reason, 80)}" : string.Empty) +
+                        (s.CompletedAt > 0 ? $"｜完成时间：{DateTimeOffset.FromUnixTimeMilliseconds(s.CompletedAt).ToLocalTime():yyyy-MM-dd HH:mm}" : string.Empty));
+                }
+            }
+
+            int recentTotal = blocks30d.Sum(b => Math.Max(0, b.DurationMin));
+            int unassigned = blocks30d
+                .Where(b => string.IsNullOrEmpty(b.GoalStepId))
+                .Sum(b => Math.Max(0, b.DurationMin));
+            sb.AppendLine();
+            sb.AppendLine($"最近 30 天时间块：{blocks30d.Count} 条，共 {recentTotal} 分钟；未挂到具体步骤 {unassigned} 分钟。");
+
+            var lessons = blocks30d
+                .Where(b => !string.IsNullOrWhiteSpace(b.Lesson))
+                .OrderByDescending(b => b.OccurredAt)
+                .Select(b => OneLine(b.Lesson, 120))
+                .Distinct()
+                .Take(5)
+                .ToList();
+            if (lessons.Count > 0)
+            {
+                sb.AppendLine("用户留下的经验：");
+                foreach (var lesson in lessons) sb.AppendLine("- " + lesson);
+            }
+
+            sb.AppendLine();
+            sb.AppendLine("可用的事情片（piece 只能从这里选）：" + GoalPieceList());
+            return (system, sb.ToString());
+        }
+
+        public static PromptGoalReview? ParseReviewGoal(string raw)
+        {
+            if (!TryRoot(raw, out var root)) return null;
+
+            string summary = OneLine(Str(root, "summary"), 140, ellipsis: true);
+            if (summary.Length == 0) return null;
+
+            var advice = new List<string>();
+            if (root.TryGetProperty("advice", out var adviceArr) && adviceArr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in adviceArr.EnumerateArray())
+                {
+                    if (el.ValueKind != JsonValueKind.String) continue;
+                    string line = OneLine(el.GetString(), 100, ellipsis: true);
+                    if (line.Length == 0 || advice.Contains(line)) continue;
+                    advice.Add(line);
+                    if (advice.Count >= 3) break;
+                }
+            }
+
+            string nextTitle = OneLine(Str(root, "next_phase_title"), 40, ellipsis: true);
+            var nextSteps = ParseGoalStepArray(root, "next_phase_steps", 4);
+            if (nextTitle.Length == 0 || nextSteps.Count == 0)
+            {
+                nextTitle = string.Empty;
+                nextSteps.Clear();
+            }
+
+            return new PromptGoalReview(summary, advice, nextTitle, nextSteps);
         }
 
         // ============================================================
@@ -716,5 +1027,36 @@ namespace personalHub.Server.Ai
 
         private static string PieceList() =>
             string.Join("、", Pieces.All.Select(p => $"{p.Code}（{p.Name}）"));
+
+        private static string GoalPieceList() =>
+            string.Join("、", GoalPieceCodes.Select(c => $"{c}（{GoalPieceNames[c]}）"));
+
+        private static string NormalizeGoalPiece(string? code)
+        {
+            string canonical = Pieces.Canonical((code ?? string.Empty).Trim().ToLowerInvariant());
+            return GoalPieceCodes.Contains(canonical, StringComparer.Ordinal) ? canonical : "work";
+        }
+
+        private static List<PromptGoalStep> ParseGoalStepArray(
+            JsonElement root, string property, int max)
+        {
+            var list = new List<PromptGoalStep>();
+            if (!root.TryGetProperty(property, out var arr) || arr.ValueKind != JsonValueKind.Array)
+                return list;
+
+            foreach (var el in arr.EnumerateArray())
+            {
+                string title = OneLine(Str(el, "title"), 120, ellipsis: true);
+                string dod = OneLine(Str(el, "definition_of_done"), 240, ellipsis: true);
+                if (title.Length == 0 || dod.Length == 0) continue;
+
+                string piece = NormalizeGoalPiece(Str(el, "piece"));
+                int minutes = NearestDuration(Int(el, "minutes"));
+                list.Add(new PromptGoalStep(title, piece, minutes, dod));
+                if (list.Count >= max) break;
+            }
+
+            return list;
+        }
     }
 }

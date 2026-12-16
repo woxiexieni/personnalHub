@@ -22,17 +22,20 @@ namespace personalHub.Server.Services
         private readonly AiConfig _config;
         private readonly DeepSeekClient _llm;
         private readonly GoalStore _goals;
+        private readonly GoalStepStore _goalSteps;
         private readonly BlockStore _blocks;
         private readonly IdeaStore _ideas;
         private readonly PlanStore _plans;
 
         public AiServiceImpl(
             AiConfig config, DeepSeekClient llm,
-            GoalStore goals, BlockStore blocks, IdeaStore ideas, PlanStore plans)
+            GoalStore goals, GoalStepStore goalSteps,
+            BlockStore blocks, IdeaStore ideas, PlanStore plans)
         {
             _config = config;
             _llm = llm;
             _goals = goals;
+            _goalSteps = goalSteps;
             _blocks = blocks;
             _ideas = ideas;
             _plans = plans;
@@ -131,6 +134,203 @@ namespace personalHub.Server.Services
 
             return resp;
         }
+
+        // ============================================================
+        // A2. 未成形计划 → 目标草案
+        // ============================================================
+
+        public override async Task<DecomposeGoalResponse> DecomposeGoal(
+            DecomposeGoalRequest request, ServerCallContext context)
+        {
+            var resp = new DecomposeGoalResponse();
+
+            var cfg = _config.Current;
+            if (!cfg.Configured)
+            {
+                resp.ErrorMsg = cfg.Hint;
+                return resp;
+            }
+
+            string ideaId = (request.IdeaId ?? string.Empty).Trim();
+            if (ideaId.Length == 0)
+            {
+                resp.ErrorMsg = "缺少计划想法";
+                return resp;
+            }
+
+            var idea = _ideas.Get(ideaId);
+            if (idea is null || idea.Deleted)
+            {
+                resp.ErrorMsg = "这条计划不在了";
+                return resp;
+            }
+
+            if (idea.Kind != 3 || idea.PlanKind != 1)
+            {
+                resp.ErrorMsg = "只有「计划行动 · 还没形状」里的想法可以拆成目标";
+                return resp;
+            }
+
+            if (idea.IsVoided || idea.Done || !string.IsNullOrEmpty(idea.GoalId))
+            {
+                resp.ErrorMsg = "这条计划已经落实或已经转过目标了";
+                return resp;
+            }
+
+            if (_goals.List().Any(g => string.Equals(g.SourceIdeaId, ideaId, StringComparison.Ordinal)))
+            {
+                resp.ErrorMsg = "这条计划已经有目标了";
+                return resp;
+            }
+
+            string note = (request.Note ?? string.Empty).Trim();
+            if (note.Length > 500)
+            {
+                resp.ErrorMsg = "补充说明不能超过 500 字";
+                return resp;
+            }
+
+            var (system, user) = AiPrompts.DecomposeGoal(idea, note);
+            var reply = await _llm.ChatJsonAsync(cfg, system, user, context.CancellationToken)
+                .ConfigureAwait(false);
+
+            if (!reply.Ok)
+            {
+                resp.ErrorMsg = reply.Error;
+                Log("拆目标", ideaId, reply);
+                return resp;
+            }
+
+            var parsed = AiPrompts.ParseDecomposeGoal(reply.Content);
+            if (parsed.NeedsClarification)
+            {
+                Log("拆目标", ideaId, reply, "→ 需要澄清");
+                resp.Ok = true;
+                resp.NeedsClarification = true;
+                resp.Question = parsed.Question;
+                return resp;
+            }
+
+            if (parsed.Draft is null)
+            {
+                resp.ErrorMsg = "这次没拆出可用的目标草案（返回不合规），可以重试或手动转目标";
+                Log("拆目标", ideaId, reply, "→ 草案不合规");
+                return resp;
+            }
+
+            var draft = parsed.Draft;
+            var dto = new GoalDraft
+            {
+                Objective = draft.Objective,
+                PhaseTitle = draft.PhaseTitle,
+            };
+            dto.Phases.AddRange(draft.Phases);
+            foreach (var kr in draft.KeyResults)
+            {
+                dto.KeyResults.Add(new GoalKeyResultDraft
+                {
+                    Statement = kr.Statement,
+                    TargetText = kr.TargetText,
+                    TargetValue = kr.TargetValue,
+                    Unit = kr.Unit,
+                    Evidence = kr.Evidence,
+                });
+            }
+            foreach (var step in draft.Steps)
+            {
+                dto.Steps.Add(ToGoalStepDraft(step));
+            }
+            dto.Assumptions.AddRange(draft.Assumptions);
+
+            resp.Ok = true;
+            resp.Draft = dto;
+            Log("拆目标", ideaId, reply,
+                $"→ {draft.Phases.Count} 阶段 / {draft.KeyResults.Count} KR / 当前阶段 {draft.Steps.Count} 步");
+            return resp;
+        }
+
+        // ============================================================
+        // A3. 基于真实记录复盘 / 起草下一阶段
+        // ============================================================
+
+        public override async Task<ReviewGoalResponse> ReviewGoal(
+            ReviewGoalRequest request, ServerCallContext context)
+        {
+            var resp = new ReviewGoalResponse();
+
+            var cfg = _config.Current;
+            if (!cfg.Configured)
+            {
+                resp.ErrorMsg = cfg.Hint;
+                return resp;
+            }
+
+            string goalId = (request.GoalId ?? string.Empty).Trim();
+            var goal = _goals.Get(goalId);
+            if (goal is null)
+            {
+                resp.ErrorMsg = "目标不在了";
+                return resp;
+            }
+
+            var steps = _goalSteps.List(goal.Id, includeDeleted: false);
+            var (from, to) = Period.LastDays(30, DateTimeOffset.UtcNow);
+            var blocks = _blocks.List(from, to, goalId: goal.Id);
+
+            var (system, user) = AiPrompts.ReviewGoal(goal, steps, blocks);
+            var reply = await _llm.ChatJsonAsync(cfg, system, user, context.CancellationToken)
+                .ConfigureAwait(false);
+
+            if (!reply.Ok)
+            {
+                resp.ErrorMsg = reply.Error;
+                Log("目标复盘", goal.Id, reply);
+                return resp;
+            }
+
+            var review = AiPrompts.ParseReviewGoal(reply.Content);
+            if (review is null)
+            {
+                resp.ErrorMsg = "这次没整理出有效复盘（返回不合规），可以稍后再试";
+                Log("目标复盘", goal.Id, reply, "→ 返回不合规");
+                return resp;
+            }
+
+            // 推进阶段必须由代码再守一道：只要还有未完成/未放弃的步骤，就不能越过当前阶段。
+            bool canAdvance = steps.Count == 0 || steps.All(s => s.Status is 2 or 3);
+            if (!canAdvance)
+            {
+                review = review with
+                {
+                    NextPhaseTitle = string.Empty,
+                    NextSteps = Array.Empty<PromptGoalStep>(),
+                };
+            }
+
+            resp.Ok = true;
+            resp.Summary = review.Summary;
+            resp.Advice.AddRange(review.Advice);
+            if (review.NextSteps.Count > 0)
+            {
+                resp.NextPhaseTitle = review.NextPhaseTitle;
+                foreach (var step in review.NextSteps)
+                {
+                    resp.NextPhaseSteps.Add(ToGoalStepDraft(step));
+                }
+            }
+
+            Log("目标复盘", goal.Id, reply,
+                $"→ {review.Advice.Count} 条建议 / 下一阶段 {review.NextSteps.Count} 步");
+            return resp;
+        }
+
+        private static GoalStepDraft ToGoalStepDraft(PromptGoalStep step) => new()
+        {
+            Title = step.Title,
+            PieceCode = step.PieceCode,
+            EstimateMin = step.EstimateMin,
+            DefinitionOfDone = step.DefinitionOfDone,
+        };
 
         // ============================================================
         // B. 评价聚类 → 一个可练的模式

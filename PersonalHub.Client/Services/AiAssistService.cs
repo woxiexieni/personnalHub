@@ -29,6 +29,42 @@ namespace PersonalHub.Client.Services
 
     public sealed record AiStepResult(bool Ok, bool FromCache, string Message, List<AiStepOption> Options);
 
+    /// <summary>AI 目标草案中的一条关键结果；可编辑，确认前不落库。</summary>
+    public sealed class AiGoalKeyResultDraft
+    {
+        public string Statement { get; set; } = string.Empty;
+        public string TargetText { get; set; } = string.Empty;
+        public int TargetValue { get; set; }
+        public string Unit { get; set; } = string.Empty;
+        public string Evidence { get; set; } = string.Empty;
+    }
+
+    /// <summary>AI 目标草案中的一条当前阶段步骤；可编辑，确认前不落库。</summary>
+    public sealed class AiGoalStepDraft
+    {
+        public string Title { get; set; } = string.Empty;
+        public string PieceCode { get; set; } = "work";
+        public int EstimateMin { get; set; } = 30;
+        public string DefinitionOfDone { get; set; } = string.Empty;
+    }
+
+    public sealed class AiGoalDraft
+    {
+        public string Objective { get; set; } = string.Empty;
+        public string PhaseTitle { get; set; } = string.Empty;
+        public List<string> Phases { get; set; } = new();
+        public List<AiGoalKeyResultDraft> KeyResults { get; set; } = new();
+        public List<AiGoalStepDraft> Steps { get; set; } = new();
+        public List<string> Assumptions { get; set; } = new();
+    }
+
+    public sealed record AiGoalDecomposeResult(
+        bool Ok, bool NeedsClarification, string Message, string Question, AiGoalDraft? Draft);
+
+    public sealed record AiGoalReviewResult(
+        bool Ok, string Message, string Summary, List<string> Advice,
+        string NextPhaseTitle, List<AiGoalStepDraft> NextSteps);
+
     public sealed record AiPatternResult(bool Ok, string Message, List<AiPattern> Items, int Scanned);
 
     public sealed record AiTextResult(bool Ok, string Message, string Text);
@@ -154,6 +190,119 @@ namespace PersonalHub.Client.Services
             catch (Exception ex)
             {
                 return new AiStepResult(false, false, "调用失败：" + ex.Message, new());
+            }
+        }
+
+        // ============================================================
+        // A2. 未成形计划 → 目标拆解草案
+        // ============================================================
+
+        /// <summary>
+        /// 只返回草案，不写本地库。用户必须在预览里确认后，页面才会创建目标与步骤。
+        /// 不做缓存：补充说明或重试都可能改变草案。
+        /// </summary>
+        public async Task<AiGoalDecomposeResult> DecomposeGoalAsync(
+            string ideaId, string note = "", CancellationToken ct = default)
+        {
+            try
+            {
+                if (!await _conn.EnsureAsync().ConfigureAwait(false))
+                {
+                    return new AiGoalDecomposeResult(false, false, "暂时连不上服务端", string.Empty, null);
+                }
+
+                var resp = await _conn.NewAiClient()
+                    .DecomposeGoalAsync(
+                        new DecomposeGoalRequest { IdeaId = ideaId, Note = note ?? string.Empty },
+                        deadline: DateTime.UtcNow.Add(CallTimeout),
+                        cancellationToken: ct)
+                    .ConfigureAwait(false);
+
+                if (!resp.Ok)
+                {
+                    return new AiGoalDecomposeResult(
+                        false, false, resp.ErrorMsg ?? "这次没拆出来", string.Empty, null);
+                }
+
+                if (resp.NeedsClarification)
+                {
+                    string question = (resp.Question ?? string.Empty).Trim();
+                    if (question.Length == 0)
+                    {
+                        return new AiGoalDecomposeResult(
+                            false, false, "AI 需要补充信息，但没有给出问题", string.Empty, null);
+                    }
+                    return new AiGoalDecomposeResult(true, true, string.Empty, question, null);
+                }
+
+                if (resp.Draft is null)
+                {
+                    return new AiGoalDecomposeResult(
+                        false, false, "返回里没有可用的目标草案", string.Empty, null);
+                }
+
+                var draft = MapGoalDraft(resp.Draft);
+                if (draft.Objective.Length == 0 || draft.KeyResults.Count == 0 || draft.Steps.Count == 0)
+                {
+                    return new AiGoalDecomposeResult(
+                        false, false, "目标草案不完整，可以重试或手动转目标", string.Empty, null);
+                }
+
+                return new AiGoalDecomposeResult(true, false, string.Empty, string.Empty, draft);
+            }
+            catch (Exception ex)
+            {
+                return new AiGoalDecomposeResult(false, false, "调用失败：" + ex.Message, string.Empty, null);
+            }
+        }
+
+        // ============================================================
+        // A3. 基于真实执行记录复盘 / 下一阶段草案
+        // ============================================================
+
+        /// <summary>不做缓存：步骤状态和时间块一变化，复盘结论就应该跟着变化。</summary>
+        public async Task<AiGoalReviewResult> ReviewGoalAsync(
+            string goalId, CancellationToken ct = default)
+        {
+            try
+            {
+                if (!await _conn.EnsureAsync().ConfigureAwait(false))
+                {
+                    return new AiGoalReviewResult(
+                        false, "暂时连不上服务端", string.Empty, new(), string.Empty, new());
+                }
+
+                var resp = await _conn.NewAiClient()
+                    .ReviewGoalAsync(
+                        new ReviewGoalRequest { GoalId = goalId },
+                        deadline: DateTime.UtcNow.Add(CallTimeout),
+                        cancellationToken: ct)
+                    .ConfigureAwait(false);
+
+                if (!resp.Ok || string.IsNullOrWhiteSpace(resp.Summary))
+                {
+                    return new AiGoalReviewResult(
+                        false, resp.ErrorMsg ?? "这次没得出有效复盘",
+                        string.Empty, new(), string.Empty, new());
+                }
+
+                var steps = resp.NextPhaseSteps
+                    .Select(MapGoalStepDraft)
+                    .Where(s => s.Title.Length > 0 && s.DefinitionOfDone.Length > 0)
+                    .ToList();
+
+                return new AiGoalReviewResult(
+                    true,
+                    string.Empty,
+                    resp.Summary.Trim(),
+                    resp.Advice.Where(x => !string.IsNullOrWhiteSpace(x)).ToList(),
+                    (resp.NextPhaseTitle ?? string.Empty).Trim(),
+                    steps);
+            }
+            catch (Exception ex)
+            {
+                return new AiGoalReviewResult(
+                    false, "调用失败：" + ex.Message, string.Empty, new(), string.Empty, new());
             }
         }
 
@@ -451,6 +600,31 @@ namespace PersonalHub.Client.Services
         // ============================================================
         // 缓存（本机偏好，不同步；按天失效，不需要清理）
         // ============================================================
+
+        private static AiGoalDraft MapGoalDraft(GoalDraft p) => new()
+        {
+            Objective = (p.Objective ?? string.Empty).Trim(),
+            PhaseTitle = (p.PhaseTitle ?? string.Empty).Trim(),
+            Phases = p.Phases.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList(),
+            KeyResults = p.KeyResults.Select(k => new AiGoalKeyResultDraft
+            {
+                Statement = (k.Statement ?? string.Empty).Trim(),
+                TargetText = (k.TargetText ?? string.Empty).Trim(),
+                TargetValue = k.TargetValue,
+                Unit = (k.Unit ?? string.Empty).Trim(),
+                Evidence = (k.Evidence ?? string.Empty).Trim(),
+            }).ToList(),
+            Steps = p.Steps.Select(MapGoalStepDraft).ToList(),
+            Assumptions = p.Assumptions.Where(x => !string.IsNullOrWhiteSpace(x)).Select(x => x.Trim()).ToList(),
+        };
+
+        private static AiGoalStepDraft MapGoalStepDraft(GoalStepDraft p) => new()
+        {
+            Title = (p.Title ?? string.Empty).Trim(),
+            PieceCode = string.IsNullOrWhiteSpace(p.PieceCode) ? "work" : p.PieceCode.Trim(),
+            EstimateMin = p.EstimateMin > 0 ? p.EstimateMin : 30,
+            DefinitionOfDone = (p.DefinitionOfDone ?? string.Empty).Trim(),
+        };
 
         private static T? ReadCache<T>(string key) where T : class
         {

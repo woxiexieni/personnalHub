@@ -81,6 +81,10 @@ namespace personalHub.Server.Data
             if ((g.NextStep?.Length ?? 0) > 100) return GoalSaveResult.Fail("「下一步」不能超过 100 字");
             g.SourceIdeaId = (g.SourceIdeaId ?? string.Empty).Trim();
             g.CurrentStepId = (g.CurrentStepId ?? string.Empty).Trim();
+            g.KeyResultsJson = (g.KeyResultsJson ?? string.Empty).Trim();
+            g.PhasePlanJson = (g.PhasePlanJson ?? string.Empty).Trim();
+            if (g.KeyResultsJson.Length > 8000) return GoalSaveResult.Fail("关键结果内容过长");
+            if (g.PhasePlanJson.Length > 2000) return GoalSaveResult.Fail("阶段路线内容过长");
 
             GoalRow? old;
             lock (_db.Sync)
@@ -91,6 +95,14 @@ namespace personalHub.Server.Data
             if (old is not null && g.UpdatedAt != 0 && old.UpdatedAt != 0 && g.UpdatedAt < old.UpdatedAt)
             {
                 return GoalSaveResult.ConflictWith(ToProto(old, 0, 0));
+            }
+
+            // 旧版客户端不认识新字段，不会把字段发上来；更新时保留服务端已有值，
+            // 避免一次普通改名或设当前把 AI 草案悄悄清空。
+            if (old is not null)
+            {
+                if (!g.HasKeyResultsJson) g.KeyResultsJson = old.KeyResultsJson ?? string.Empty;
+                if (!g.HasPhasePlanJson) g.PhasePlanJson = old.PhasePlanJson ?? string.Empty;
             }
 
             // 新目标必须从「未成形计划」转入。旧目标列已经存在时允许继续编辑。
@@ -206,6 +218,8 @@ namespace personalHub.Server.Data
             NextStep = g.NextStep,
             SourceIdeaId = g.SourceIdeaId,
             CurrentStepId = g.CurrentStepId,
+            KeyResultsJson = g.KeyResultsJson,
+            PhasePlanJson = g.PhasePlanJson,
             IsCurrent = g.IsCurrent ? 1 : 0,
             StartedAt = g.StartedAt,
             CreatedAt = g.CreatedAt,
@@ -221,6 +235,8 @@ namespace personalHub.Server.Data
             NextStep = r.NextStep ?? string.Empty,
             SourceIdeaId = r.SourceIdeaId ?? string.Empty,
             CurrentStepId = r.CurrentStepId ?? string.Empty,
+            KeyResultsJson = r.KeyResultsJson ?? string.Empty,
+            PhasePlanJson = r.PhasePlanJson ?? string.Empty,
             IsCurrent = r.IsCurrent != 0,
             StartedAt = r.StartedAt,
             CreatedAt = r.CreatedAt,
