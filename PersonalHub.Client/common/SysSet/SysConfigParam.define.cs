@@ -36,6 +36,7 @@ namespace PersonalHub.Client.common.SysSet
             public const string TimelineUseNewRules = TimelinePrefix + "new_rules";
             public const string TimelineWifiTags = TimelinePrefix + "wifi_tags";
             public const string PaymentRules = "ph.payment.rules.v1";
+            public const string RewardLibrary = "ph.reward.library.v1";
             public const string Pieces = "ph.pieces.v1";
             public const string PiecesLastDurationPrefix = "ph.pieces.lastDuration.";
 

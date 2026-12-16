@@ -110,9 +110,9 @@
             </ScrollView>
         </Grid>
 
-        <!-- 底部工具栏：视图转换 ☰ / 新增 ＋（打开默认日历，切视图只按 ☰） -->
+        <!-- 底部工具栏：☰ 打开独立的「计划行动」四象限页 / ＋ 新增待办 -->
         <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" HeightRequest="62"
-              BackgroundColor="#FFFFFF" Padding="10,6">
+              BackgroundColor="Transparent" Padding="10,6">
             <Button x:Name="ViewToggleBtn" Grid.Column="0" Text="☰" FontSize="22"
                     BackgroundColor="Transparent" TextColor="#2C2C2A" Clicked="OnToggleView"/>
             <Button x:Name="AddNavBtn" Grid.Column="2" Text="＋" FontSize="26"

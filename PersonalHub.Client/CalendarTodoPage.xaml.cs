@@ -80,18 +80,32 @@ namespace PersonalHub.Client
         // 左右滑换月：手势挂在月历容器上（纵向 ScrollView 与横向 Swipe 不冲突）
         private void AttachSwipe()
         {
-            if (MonthGrid.GestureRecognizers.Count > 0) return;
+            // 没有背景的 Grid 在 Android 上不接触摸；透明色不会像透明 BoxView 那样渲染成黑块。
+            MonthGrid.BackgroundColor = Colors.Transparent;
+            if (MonthGrid.GestureRecognizers.Count == 0)
+                AttachMonthSwipes(MonthGrid);
+        }
+
+        /// <summary>
+        /// 同一个左右滑要同时挂在容器和每个日期格上。
+        /// 只挂容器时，格子（Border 自带透明背景）会先把触摸消费掉，Swipe 到不了父 Grid —— 这就是"滑了没反应"。
+        /// </summary>
+        private void AttachMonthSwipes(View view)
+        {
             var left = new SwipeGestureRecognizer { Direction = SwipeDirection.Left };
             left.Swiped += (_, _) => OnSwipeMonth(1);
             var right = new SwipeGestureRecognizer { Direction = SwipeDirection.Right };
             right.Swiped += (_, _) => OnSwipeMonth(-1);
-            MonthGrid.GestureRecognizers.Add(left);
-            MonthGrid.GestureRecognizers.Add(right);
+            view.GestureRecognizers.Add(left);
+            view.GestureRecognizers.Add(right);
         }
 
         private async void OnSwipeMonth(int delta)
         {
             _cursorMonth = _cursorMonth.AddMonths(delta);
+            // 先改标题：加载被 _loading 吞掉时也能立刻看到月份变了。
+            MonthTitle.Text = $"{_cursorMonth.Year}年{_cursorMonth.Month}月";
+            WeekLabel.Text = $"第{LunarCalendar.WeekOfYear(_cursorMonth)}周";
             await LoadAsync();
             StatusLabel.Text = delta > 0 ? "下月 →" : "← 上月";
         }
@@ -118,9 +132,11 @@ namespace PersonalHub.Client
                 await RenderSelectedDayAsync();
 
                 var overdue = await _todos.GetOverdueCardsAsync();
+                // 提示行只留"操作反馈"：没事的时候空着。
+                // 常驻那句"左右滑换月…"压在卡片上，读起来像没清干净的多余小字。
                 StatusLabel.Text = overdue.Count > 0
-                    ? $"{overdue.Count} 项逾期未处理 · 去「四象限」顶部决定：立刻做 / 改期 / 放弃。"
-                    : "左右滑换月 · 点☰切四象限 · 长按卡片换格 · 重复达标后可「再来一轮」。";
+                    ? $"{overdue.Count} 项逾期未处理 · 去「计划行动」处理。"
+                    : string.Empty;
 
                 if (_listMode) await RenderListAsync();
             }
@@ -151,14 +167,9 @@ namespace PersonalHub.Client
 
             string todayKey = TodoDays.Today();
 
-            for (int i = 0; i < offset; i++)
-            {
-                var placeholder = new BoxView { Color = Colors.Transparent };
-                Grid.SetRow(placeholder, 0);
-                Grid.SetColumn(placeholder, i);
-                MonthGrid.Children.Add(placeholder);
-            }
-
+            // 月初空位不铺任何 View：Grid  cells 留空就能排版。
+            // 以前铺了 BoxView(Color=Transparent)，Android 上会渲染成黑块，
+            // 就是截图里 12 月 1 日前那两格黑框。
             for (int d = 1; d <= daysInMonth; d++)
             {
                 string key = new DateTime(_cursorMonth.Year, _cursorMonth.Month, d).ToString(TodoDays.Fmt);
@@ -261,6 +272,8 @@ namespace PersonalHub.Client
             {
                 Command = new Command(() => OnDayTapped(captured)),
             });
+            // 日期格自己也要认左右滑：父 Grid 收不到被格子消费的触摸。
+            AttachMonthSwipes(frame);
             frame.Content = stack;
             return frame;
         }
@@ -296,11 +309,14 @@ namespace PersonalHub.Client
             await LoadAsync();
         }
 
-        /// <summary>底部 ☰：在日历 ⇄ 四象限之间切。</summary>
+        /// <summary>
+        /// 底部 ☰：直接打开独立的「计划行动」四象限页。
+        /// 页内那套四象限连日历头一起撤掉了 —— 两套四象限长得不一样，
+        /// 同一批待办在两个地方两种样子，只会让人怀疑哪个才算数。
+        /// </summary>
         private async void OnToggleView(object? sender, EventArgs e)
         {
-            SwitchView(!_listMode);
-            if (_listMode) await RenderListAsync();
+            await Shell.Current.GoToAsync(RecordCatalog.QuadrantRoute);
         }
 
         private void SwitchView(bool list)
@@ -556,12 +572,35 @@ namespace PersonalHub.Client
             metaRow.Children.Add(moreBtn);
             body.Children.Add(metaRow);
 
-            // 重复待办：进度条 + 达标接续按钮
+            // 重复待办：进度条 + 领奖 + 达标接续按钮
             if (card.IsRepeat)
             {
                 body.Children.Add(BuildProgress(card));
                 if (card.Achieved)
                 {
+                    // 兑换那一步：达标只是攒够代币，点了「领奖」奖励才算真拿到。
+                    // 没领就一直显示按钮，下次进来还在（RewardClaimedRound < Round）。
+                    if (card.RewardClaimable)
+                    {
+                        var claimBtn = new Button
+                        {
+                            Text = $"🎁 领奖：{card.Reward}", FontSize = 12, HeightRequest = 32,
+                            Padding = new Thickness(14, 0), CornerRadius = 16,
+                            BackgroundColor = Color.FromArgb("#FAEEDA"), TextColor = Color.FromArgb("#854F0B"),
+                            HorizontalOptions = LayoutOptions.Fill,
+                        };
+                        claimBtn.Clicked += async (_, _) => await OnClaimRewardAsync(captured);
+                        body.Children.Add(claimBtn);
+                    }
+                    else if (card.RewardClaimed)
+                    {
+                        body.Children.Add(new Label
+                        {
+                            Text = $"🎁 已领：{card.Reward}", FontSize = 11, TextColor = Muted,
+                            Margin = new Thickness(0, 2, 0, 0),
+                        });
+                    }
+
                     var contRow = new HorizontalStackLayout { Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
                     var againBtn = new Button
                     {
@@ -713,6 +752,19 @@ namespace PersonalHub.Client
             {
                 StatusLabel.Text = "操作失败：" + ex.Message;
             }
+        }
+
+        private async Task OnClaimRewardAsync(TodoCard card)
+        {
+            try
+            {
+                bool ok = await _todos.ClaimRewardAsync(card.Idea.Id);
+                StatusLabel.Text = ok
+                    ? $"已领奖：{card.Reward} · 去享受吧。"
+                    : "这条本轮的奖已经领过了。";
+                await LoadAsync();
+            }
+            catch (Exception ex) { StatusLabel.Text = "领奖失败：" + ex.Message; }
         }
 
         private async Task OnContinueAsync(TodoCard card)

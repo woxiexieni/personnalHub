@@ -88,6 +88,27 @@
 
             </VerticalStackLayout>
 
+            <!-- 奖励库入口：在「加为待办」正上方，点开选一个直接回填到奖励框 -->
+            <Border Stroke="#E3E0D8" StrokeThickness="1" Padding="12,10"
+                    BackgroundColor="#FFFFFF">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10"/>
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnOpenRewardLibrary"/>
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalOptions="Center">
+                    <Label Text="🎁" FontSize="16" VerticalOptions="Center"/>
+                    <VerticalStackLayout Grid.Column="1" Spacing="2">
+                        <Label x:Name="RewardHint" Text="奖励库 · 点一个填进待办" FontSize="13"
+                               TextColor="#2C2C2A" VerticalOptions="Center"/>
+                        <Label x:Name="RewardChosen" Text="" FontSize="11" TextColor="#185FA5"
+                               IsVisible="False" VerticalOptions="Center"/>
+                    </VerticalStackLayout>
+                    <Label Grid.Column="2" Text="›" FontSize="20" TextColor="#B4B2A9" VerticalOptions="Center"/>
+                </Grid>
+            </Border>
+
             <Button x:Name="SaveBtn" Text="加为待办" HeightRequest="46" Margin="0,4,0,0"
                     Clicked="OnSave"/>
 

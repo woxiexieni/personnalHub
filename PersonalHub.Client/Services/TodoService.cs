@@ -80,6 +80,16 @@ namespace PersonalHub.Client.Services
         public string DayTime => Rule?.DayTime ?? string.Empty;
         public string Reward => Rule?.Reward ?? string.Empty;
 
+        /// <summary>达标且设了奖励、但本轮还没点「领奖」——卡片上才出现领奖按钮。</summary>
+        public bool RewardClaimable => Achieved
+            && !string.IsNullOrEmpty(Reward)
+            && Rule is not null && Rule.RewardClaimedRound < Rule.Round;
+
+        /// <summary>本轮的奖已经领过了——显示"已领"，不再弹按钮。</summary>
+        public bool RewardClaimed => IsRepeat
+            && !string.IsNullOrEmpty(Reward)
+            && Rule is not null && Rule.RewardClaimedRound >= Rule.Round;
+
         /// <summary>卡片副标题：一次性显示"已完成/待办"，重复显示"3/5 · 7天内"。</summary>
         public string StatusText
         {
@@ -250,6 +260,20 @@ namespace PersonalHub.Client.Services
             rule.RoundStart = TodoDays.Today();
             rule.Retired = false;
             await SaveRuleAsync(rule).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 达标后点「领奖」：把本轮记为已领。一轮最多一次，重复点不叠加。
+        /// 这是代币经济里"兑换"那一步 —— 没点就一直停在可领状态，下次进来还在。
+        /// </summary>
+        public async Task<bool> ClaimRewardAsync(string ideaId)
+        {
+            var rule = await GetRuleAsync(ideaId).ConfigureAwait(false);
+            if (rule is null || rule.RepeatMode != 1 || string.IsNullOrEmpty(rule.Reward)) return false;
+            if (rule.RewardClaimedRound >= rule.Round) return false;
+            rule.RewardClaimedRound = rule.Round;
+            await SaveRuleAsync(rule).ConfigureAwait(false);
+            return true;
         }
 
         /// <summary>达标后"结束这次"：收口 + 把想法标成已落实（四象限那边同步消失）。</summary>

@@ -1,3 +1,4 @@
+using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 
@@ -26,6 +27,7 @@ namespace PersonalHub.Client
 
         private int _repeatMode;       // 0 无 / 1 自定义
         private bool _attrsOpen;
+        private string _pickedCategory = string.Empty;   // 奖励库点选时带的类别，保存时用它入库
 
         public TodoEntryPage(
             LocalRecordStore<LocalIdea> ideas,
@@ -118,6 +120,32 @@ namespace PersonalHub.Client
             AttrChevron.Text = _attrsOpen ? "▾" : "▸";
         }
 
+        /// <summary>
+        /// 奖励库入口：点一个直接回填到奖励框，并展开属性区让用户看得见。
+        /// 奖励只对自定义重复有意义，所以顺手把「自定义（打卡）」也选上 ——
+        /// 否则用户选完奖励却看不到它生效，会以为没点上。
+        /// </summary>
+        private async void OnOpenRewardLibrary(object? sender, EventArgs e)
+        {
+            RewardItem? picked;
+            try { picked = await RewardLibraryPage.ShowAsync(); }
+            catch { return; }
+            if (picked is null) return;
+
+            RewardEntry.Text = picked.Name;
+            _pickedCategory = picked.Category;
+            _repeatMode = 1;
+            ApplyRepeatUi();
+            _attrsOpen = true;
+            AttrsBox.IsVisible = true;
+            AttrChevron.Text = "▾";
+            UpdateAttrSummary();
+
+            RewardHint.Text = "已选奖励 · 点这里换一个";
+            RewardChosen.Text = $"{picked.Glyph} {picked.Name}";
+            RewardChosen.IsVisible = true;
+        }
+
         private void UpdateAttrSummary()
         {
             var parts = new List<string>();
@@ -196,10 +224,21 @@ namespace PersonalHub.Client
             };
             await _todos.SaveRuleAsync(rule);
 
+            // 就地学：手打或从库选的奖励都收进库，下次一点就有。纯本地，不进同步。
+            string rewardText = (RewardEntry.Text ?? string.Empty).Trim();
+            if (_repeatMode == 1 && rewardText.Length > 0)
+                RewardLibrary.Learn(rewardText, _pickedCategory);
+
             TextEditor.Text = string.Empty;
             StatusLabel.Text = _repeatMode == 1
                 ? $"已加入：{target} 次 / {window} 天内打卡。去日历点「打卡」攒进度。"
                 : "已加入待办，去日历或四象限就能看到。";
+
+            _pickedCategory = string.Empty;
+            RewardEntry.Text = string.Empty;
+            RewardHint.Text = "奖励库 · 点一个填进待办";
+            RewardChosen.Text = string.Empty;
+            RewardChosen.IsVisible = false;
 
             _ = _ideaSync.SyncAsync();
         }

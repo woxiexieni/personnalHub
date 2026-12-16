@@ -55,6 +55,14 @@ namespace PersonalHub.Client.Data
         public string RoundStart { get; set; } = string.Empty;
 
         /// <summary>
+        /// 最近一次已领奖的轮次。0=从没领过。
+        /// 达标后要点「领奖」才写这个数（= 当前 Round），没点下次还在 ——
+        /// 菜单建好不等于奖励生效，必须有个"领"的动作把链条闭上。
+        /// 轮次比数值简单：一轮最多领一次，换新轮又能领，不用另外记日期/账本（反 Goodhart）。
+        /// </summary>
+        public int RewardClaimedRound { get; set; }
+
+        /// <summary>
         /// 本轮是否已收口（达标选"结束" / 逾期选"放弃"）。收口后不再自动铺卡。
         /// "再来一轮"时清回 false 并推进 Round。
         /// </summary>

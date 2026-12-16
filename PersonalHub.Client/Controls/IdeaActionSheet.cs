@@ -1,3 +1,4 @@
+using Microsoft.Maui.Controls.Shapes;
 using PersonalHub.Client.Data;
 using System.Windows.Input;
 
@@ -83,47 +84,24 @@ namespace PersonalHub.Client.Controls
             _actions = actions;
             _command = command;
 
-            // 遮罩调浅：原来 #66000000（40% 黑）在浅色列表页上像糊了一块黑屏，
-            // 用户误以为是渲染错误。保留一点点压暗区分层级即可。
-            BackgroundColor = Color.FromArgb("#22000000");
+            // 面板样式跟「计划行动」页的 AI 结果面板完全一致：
+            // 页面透明 + 一层 #66000000 的遮罩 + 白底圆角面板 + 顶部抓手。
+            // 原来直接把 #22000000 刷在 ContentPage.BackgroundColor 上，
+            // Android 上渲染成了一整块黑屏（用户截图里的黑框）。
+            BackgroundColor = Colors.Transparent;
 
-            var stack = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(18, 0) };
+            var stack = new VerticalStackLayout { Spacing = 0 };
 
-            // 标题：哪条想法。右上角 ✕ 与点外面等价，都是关闭。
-            var head = new Grid
-            {
-                ColumnDefinitions =
-                {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Auto),
-                },
-                ColumnSpacing = 8,
-            };
+            // 标题：整句折行，不截断；面板本身能滚，长名字也能看完。
             var titleLabel = new Label
             {
                 Text = _title,
                 FontSize = 15,
                 FontAttributes = FontAttributes.Bold,
-                MaxLines = 2,
-                LineBreakMode = LineBreakMode.TailTruncation,
-                VerticalOptions = LayoutOptions.Center,
+                TextColor = Color.FromArgb("#2C2C2A"),
+                LineBreakMode = LineBreakMode.WordWrap,
             };
-            head.Add(titleLabel, 0);
-
-            var close = new Button
-            {
-                Text = "✕",
-                FontSize = 15,
-                WidthRequest = 34,
-                HeightRequest = 34,
-                Padding = 0,
-                CornerRadius = 17,
-                BackgroundColor = Color.FromArgb("#EDEDEA"),
-                TextColor = Color.FromArgb("#5F5E5A"),
-            };
-            close.Clicked += async (_, _) => await CloseAsync();
-            head.Add(close, 1);
-            stack.Children.Add(head);
+            stack.Children.Add(titleLabel);
 
             if (_subtitle.Length > 0)
             {
@@ -164,21 +142,50 @@ namespace PersonalHub.Client.Controls
                 
                 stack.Children.Add(btn);
             }
+            // 抓手固定在面板顶上，不跟着滚（AI 面板同款）
+            var grabber = new BoxView
+            {
+                HeightRequest = 4,
+                WidthRequest = 38,
+                CornerRadius = 2,
+                Color = Color.FromArgb("#D8D5CC"),
+                HorizontalOptions = LayoutOptions.Center,
+                VerticalOptions = LayoutOptions.Center,
+            };
+
+            var sheetBody = new Grid
+            {
+                RowDefinitions =
+                {
+                    new RowDefinition(GridLength.Auto),
+                    new RowDefinition(GridLength.Star),
+                },
+                RowSpacing = 8,
+            };
+            sheetBody.Add(grabber, 0, 0);
+            var scroll = new ScrollView
+            {
+                VerticalScrollBarVisibility = ScrollBarVisibility.Always,
+                Content = stack,
+            };
+            sheetBody.Add(scroll, 0, 1);
+
             var panel = new Border
             {
-                BackgroundColor = Color.FromArgb("#FAFAF8"),
+                BackgroundColor = Color.FromArgb("#FFFFFF"),
                 StrokeThickness = 0,
-                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+                StrokeShape = new RoundRectangle
                 {
                     CornerRadius = new CornerRadius(18, 18, 0, 0),
                 },
-                Padding = new Thickness(0, 14, 0, 24),
+                Padding = new Thickness(16, 10, 16, 18),
                 VerticalOptions = LayoutOptions.End,
-                Content = new ScrollView { Content = stack },
+                Content = sheetBody,
             };
 
-            var outside = new BoxView { Color = Colors.Transparent };
-            outside.GestureRecognizers.Add(new TapGestureRecognizer
+            // 遮罩：单独一层 BoxView，和 AI 面板同色；点它关闭。
+            var dim = new BoxView { Color = Color.FromArgb("#66000000") };
+            dim.GestureRecognizers.Add(new TapGestureRecognizer
             {
                 Command = new Command(async () => await CloseAsync()),
             });
@@ -191,7 +198,7 @@ namespace PersonalHub.Client.Controls
                     new RowDefinition(GridLength.Auto),
                 },
             };
-            grid.Add(outside, 0, 0);
+            grid.Add(dim, 0, 0);
             grid.Add(panel, 0, 1);
             Content = grid;
         }

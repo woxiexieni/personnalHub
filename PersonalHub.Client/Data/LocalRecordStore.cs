@@ -89,6 +89,9 @@ namespace PersonalHub.Client.Data
 
             // R17：时间片处理完成时刻（确认页灰卡"隔天清空"的显示过滤依据）。老行补 0。
             ("pending_segments", "ConfirmedAt", "INTEGER NOT NULL DEFAULT 0"),
+
+            // R32.1：打卡达标后的"领奖"轮次。老规则补 0（= 从没领过，达标时会重新出现领奖按钮）。
+            ("todo_rules", "RewardClaimedRound", "INTEGER NOT NULL DEFAULT 0"),
         };
 
         /// <summary>
