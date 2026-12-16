@@ -98,12 +98,9 @@ namespace PersonalHub.Client
 
         /// <summary>
         /// R25：页面改单例常驻后，第一次加载与之后再次进入分开对待。
-        /// 首次同步填内容；之后等转场动画走完再刷数据，避免旧的卡片被同步拆重建。
+        /// 首次同步填内容；之后直接重建（不再人为等转场动画），LoadAsync 自带 _loading 重入保护。
         /// </summary>
         private bool _loadedOnce;
-
-        /// <summary>Shell 转场动画时长量级，错峰等待这么久再刷新。</summary>
-        private const int TransitionMs = 250;
 
         public QuadrantPage(
             LocalRecordStore<LocalIdea> ideas,
@@ -143,8 +140,8 @@ namespace PersonalHub.Client
                 return;
             }
 
-            // 单例页面再次进入：等返回动画走完再刷，动画期间旧卡片留在页面上（视觉无缝）。
-            await Task.Delay(TransitionMs);
+            // 不再人为等 250ms —— 那个等待直接表现为"点进来/退出顿一下"。
+            // LoadAsync 自带 _loading 重入保护，动画期间查询不会叠卡。
             if (IsLoaded) await LoadAsync();
         }
 

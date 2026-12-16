@@ -83,7 +83,9 @@ namespace PersonalHub.Client.Controls
             _actions = actions;
             _command = command;
 
-            BackgroundColor = Color.FromArgb("#66000000");
+            // 遮罩调浅：原来 #66000000（40% 黑）在浅色列表页上像糊了一块黑屏，
+            // 用户误以为是渲染错误。保留一点点压暗区分层级即可。
+            BackgroundColor = Color.FromArgb("#22000000");
 
             var stack = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(18, 0) };
 
@@ -192,6 +194,21 @@ namespace PersonalHub.Client.Controls
             grid.Add(outside, 0, 0);
             grid.Add(panel, 0, 1);
             Content = grid;
+        }
+
+        // 硬件返回键关掉 modal 时不走 CloseAsync，_open 会永久卡 true，
+        // 之后所有"更多…"点击都被 `if (_open) return` 静默吞掉。
+        protected override bool OnBackButtonPressed()
+        {
+            _ = CloseAsync();
+            return true;
+        }
+
+        // 任何绕过 CloseAsync 的关闭路径都在这里兜底复位。
+        protected override void OnDisappearing()
+        {
+            base.OnDisappearing();
+            _open = false;
         }
 
         private async Task CloseAsync()

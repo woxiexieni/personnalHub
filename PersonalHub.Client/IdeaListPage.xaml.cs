@@ -131,8 +131,8 @@ namespace PersonalHub.Client
         /// </summary>
         private bool _loadedOnce;
 
-        /// <summary>Shell 转场动画时长量级，错峰等待这么久再加载。</summary>
-        private const int TransitionMs = 250;
+        /// <summary>上次从服务端补拉的时刻。返回时 30 秒内不再联网，避免每次进出都全量重建两遍。</summary>
+        private DateTime _lastPull = DateTime.MinValue;
 
         /// <summary>本轮渲染出来的卡片，供 ↑↓ 跳转与高亮。</summary>
         private readonly List<View> _renderedCards = new();
@@ -197,13 +197,10 @@ namespace PersonalHub.Client
                 return;
             }
 
-            // 从子页（四象限/录入等）返回：Shell 返回动画正在跑。
-            // 等动画走完再重建 100 张卡，否则"查库 + 清列表 + 建卡"跟动画抢主线程 → 退出顿一下。
-            // 动画期间旧卡片还留在页面上，视觉上是无缝的。
-            // 记下代数：若等待期间用户又切了筛选/搜索触发新的 LoadAsync，本轮就放弃，避免两批卡片叠一起。
-            int seq = _loadSeq;
-            await Task.Delay(TransitionMs);
-            if (seq != _loadSeq || !IsLoaded) return;
+            // 从子页（四象限/录入等）返回：直接重建，不再人为等 250ms。
+            // 那个等待本是为了错开 Shell 返回动画，但表现为"退出顿一下" —— 体感更差。
+            // LoadCoreAsync 自带 _loadSeq 代数保护：查询期间若用户又切筛选，旧那批自动放弃，不会叠卡。
+            if (!IsLoaded) return;
 
             await LoadAsync();
             _ = PullFromServerAsync();
@@ -215,6 +212,10 @@ namespace PersonalHub.Client
         /// </summary>
         private async Task PullFromServerAsync()
         {
+            // 30 秒内不重复联网：频繁进出想法库时，每次都拉取 + 有变更二次重建，是卡顿主因之一。
+            if (DateTime.UtcNow - _lastPull < TimeSpan.FromSeconds(30)) return;
+            _lastPull = DateTime.UtcNow;
+
             var r = await _history.PullAsync();
 
             await MainThread.InvokeOnMainThreadAsync(async () =>
