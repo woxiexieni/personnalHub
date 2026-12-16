@@ -49,6 +49,24 @@ namespace PersonalHub.Client
         private readonly RecordSyncService<LocalGoal> _goalSync;
         private readonly LocalRecordStore<LocalGoalStep> _goalSteps;
         private readonly RecordSyncService<LocalGoalStep> _goalStepSync;
+        private readonly AiAssistService _ai;
+
+        private sealed class DraftKeyResultControls
+        {
+            public Entry Statement { get; init; } = null!;
+            public Entry TargetText { get; init; } = null!;
+            public Entry Evidence { get; init; } = null!;
+            public int TargetValue { get; init; }
+            public string Unit { get; init; } = string.Empty;
+        }
+
+        private sealed class DraftStepControls
+        {
+            public Entry Title { get; init; } = null!;
+            public Picker Piece { get; init; } = null!;
+            public Entry Minutes { get; init; } = null!;
+            public Editor DefinitionOfDone { get; init; } = null!;
+        }
 
         /// <summary>要进四格的：未落实的 + 今天刚落实的。</summary>
         private List<LocalIdea> _active = new();
@@ -76,15 +94,13 @@ namespace PersonalHub.Client
         private enum Band { None, Plan, Done }
 
         private bool _loading;
+        private bool _aiBusy;
 
         /// <summary>
         /// R25：页面改单例常驻后，第一次加载与之后再次进入分开对待。
-        /// 首次同步填内容；之后等转场动画走完再刷数据，避免旧的卡片被同步拆重建。
+        /// 首次同步填内容；之后直接重建（不再人为等转场动画），LoadAsync 自带 _loading 重入保护。
         /// </summary>
         private bool _loadedOnce;
-
-        /// <summary>Shell 转场动画时长量级，错峰等待这么久再刷新。</summary>
-        private const int TransitionMs = 250;
 
         public QuadrantPage(
             LocalRecordStore<LocalIdea> ideas,
@@ -92,7 +108,8 @@ namespace PersonalHub.Client
             LocalRecordStore<LocalGoal> goals,
             RecordSyncService<LocalGoal> goalSync,
             LocalRecordStore<LocalGoalStep> goalSteps,
-            RecordSyncService<LocalGoalStep> goalStepSync)
+            RecordSyncService<LocalGoalStep> goalStepSync,
+            AiAssistService ai)
         {
             InitializeComponent();
 
@@ -102,6 +119,7 @@ namespace PersonalHub.Client
             _goalSync = goalSync;
             _goalSteps = goalSteps;
             _goalStepSync = goalStepSync;
+            _ai = ai;
 
             // 拖放的目标必须常驻挂一次：每格知道自己代表"急/重"的哪种组合，
             // 卡片拖进来就按它改这两个布尔值。重渲染不会重建格子的手势。
@@ -122,8 +140,8 @@ namespace PersonalHub.Client
                 return;
             }
 
-            // 单例页面再次进入：等返回动画走完再刷，动画期间旧卡片留在页面上（视觉无缝）。
-            await Task.Delay(TransitionMs);
+            // 不再人为等 250ms —— 那个等待直接表现为"点进来/退出顿一下"。
+            // LoadAsync 自带 _loading 重入保护，动画期间查询不会叠卡。
             if (IsLoaded) await LoadAsync();
         }
 
@@ -816,7 +834,11 @@ namespace PersonalHub.Client
             {
                 if (string.IsNullOrEmpty(idea.GoalId))
                 {
-                    var convert = SmallButton("转成目标", "#EEEDFE", "#534AB7");
+                    var smart = SmallButton("AI 拆目标", "#E7F0F9", "#185FA5");
+                    smart.Clicked += async (_, _) => await DecomposeGoalWithAiAsync(idea);
+                    actions.Children.Add(smart);
+
+                    var convert = SmallButton("手动转目标", "#EEEDFE", "#534AB7");
                     convert.Clicked += async (_, _) => await ConvertToGoalAsync(idea);
                     actions.Children.Add(convert);
 
@@ -887,6 +909,642 @@ namespace PersonalHub.Client
             CornerRadius = 8,
             BackgroundColor = Color.FromArgb(background),
             TextColor = Color.FromArgb(foreground),
+        };
+
+        // ============================================================
+        // AI 目标拆解：生成的是草案，预览确认后才写入本地库
+        // ============================================================
+
+        private async Task DecomposeGoalWithAiAsync(LocalIdea idea, string note = "")
+        {
+            if (_aiBusy) return;
+            _aiBusy = true;
+
+            ShowAiLoading("AI 拆目标", "正在整理目标与当前阶段…");
+            try
+            {
+                var result = await _ai.DecomposeGoalAsync(idea.Id, note);
+                if (!AiSheetHost.IsVisible) return;
+
+                if (!result.Ok || result.Draft is null)
+                {
+                    ShowAiError(result.Message);
+                    return;
+                }
+
+                if (result.NeedsClarification)
+                {
+                    ShowAiClarification(idea, result.Question, note);
+                    return;
+                }
+
+                ShowAiDraft(idea, result.Draft);
+            }
+            finally
+            {
+                _aiBusy = false;
+            }
+        }
+
+        private void ShowAiClarification(LocalIdea idea, string question, string priorNote)
+        {
+            BeginAiSheet("还差一句");
+            AiSheetBody.Children.Add(AiSectionLabel(question));
+
+            var answer = SheetEditor("补充关键信息", string.Empty, 70);
+            AiSheetBody.Children.Add(answer);
+
+            var go = SmallButton("继续拆解", "#185FA5", "#FFFFFF");
+            go.FontSize = 13;
+            go.HeightRequest = 40;
+            go.Clicked += async (_, _) =>
+            {
+                string extra = (answer.Text ?? string.Empty).Trim();
+                string combined = string.IsNullOrWhiteSpace(priorNote)
+                    ? extra
+                    : (string.IsNullOrWhiteSpace(extra) ? priorNote : priorNote + "\n" + extra);
+                await DecomposeGoalWithAiAsync(idea, combined);
+            };
+            AiSheetBody.Children.Add(go);
+        }
+
+        private void ShowAiDraft(LocalIdea idea, AiGoalDraft draft)
+        {
+            BeginAiSheet("AI 目标草案");
+
+            var objective = SheetEntry("一个能验收的目标", draft.Objective, 60);
+            AiSheetBody.Children.Add(AiSectionLabel("目标"));
+            AiSheetBody.Children.Add(AiFormRow("结果", objective));
+
+            var route = new List<string>();
+            if (!string.IsNullOrWhiteSpace(draft.PhaseTitle))
+                route.Add(draft.PhaseTitle.Trim());
+            foreach (string p in draft.Phases)
+            {
+                if (!string.IsNullOrWhiteSpace(p) && !route.Contains(p.Trim()))
+                    route.Add(p.Trim());
+            }
+            if (route.Count == 0) route.Add("当前阶段");
+
+            var routeEditor = SheetEditor("每行一个阶段", string.Join("\n", route), 78);
+            AiSheetBody.Children.Add(AiSectionLabel("阶段路线"));
+            AiSheetBody.Children.Add(routeEditor);
+
+            AiSheetBody.Children.Add(AiSectionLabel("关键结果"));
+            var krControls = new List<DraftKeyResultControls>();
+
+            DraftKeyResultControls NewKrControls(AiGoalKeyResultDraft kr) => new()
+            {
+                Statement = SheetEntry("可验证的结果", kr.Statement, 80),
+                TargetText = SheetEntry("目标值，如 4 条", kr.TargetText, 60),
+                Evidence = SheetEntry("怎么验收：链接 / 文件 / 记录", kr.Evidence, 100),
+                TargetValue = kr.TargetValue,
+                Unit = kr.Unit,
+            };
+            foreach (var kr in draft.KeyResults.Take(3))
+                krControls.Add(NewKrControls(kr));
+            if (krControls.Count == 0)
+                krControls.Add(NewKrControls(new AiGoalKeyResultDraft()));
+
+            var krHost = new VerticalStackLayout { Spacing = 8 };
+            AiSheetBody.Children.Add(krHost);
+
+            void RenderKeyResults()
+            {
+                krHost.Children.Clear();
+                for (int i = 0; i < krControls.Count; i++)
+                {
+                    var control = krControls[i];
+                    int index = i;
+                    var remove = SmallButton("删除", "#F9E7E7", "#A32D2D");
+                    remove.IsVisible = krControls.Count > 1;
+                    remove.Clicked += (_, _) =>
+                    {
+                        if (krControls.Count <= 1) return;
+                        krControls.Remove(control);
+                        RenderKeyResults();
+                    };
+
+                    var head = new Grid
+                    {
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition(GridLength.Star),
+                            new ColumnDefinition(GridLength.Auto),
+                        },
+                    };
+                    head.Add(AiFieldLabel($"KR {index + 1}"), 0);
+                    head.Add(remove, 1);
+
+                    var box = new Border
+                    {
+                        Stroke = CardStroke,
+                        StrokeThickness = 1,
+                        BackgroundColor = Color.FromArgb("#FAF9F5"),
+                        Padding = new Thickness(8, 6),
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 5,
+                            Children =
+                            {
+                                head,
+                                AiFormRow("结果", control.Statement),
+                                AiFormRow("目标值", control.TargetText),
+                                AiFormRow("验收", control.Evidence),
+                            },
+                        },
+                    };
+                    krHost.Children.Add(box);
+                }
+
+                var add = SmallButton("＋ 添加关键结果", "#E7F0F9", "#185FA5");
+                add.IsEnabled = krControls.Count < 3;
+                add.HorizontalOptions = LayoutOptions.Start;
+                add.Clicked += (_, _) =>
+                {
+                    if (krControls.Count >= 3) return;
+                    krControls.Add(NewKrControls(new AiGoalKeyResultDraft()));
+                    RenderKeyResults();
+                };
+                krHost.Children.Add(add);
+            }
+            RenderKeyResults();
+
+            if (draft.Assumptions.Count > 0)
+            {
+                AiSheetBody.Children.Add(AiSectionLabel("AI 假设"));
+                AiSheetBody.Children.Add(new Label
+                {
+                    Text = string.Join("\n", draft.Assumptions.Select(x => "· " + x)),
+                    FontSize = 11,
+                    TextColor = Muted,
+                    LineBreakMode = LineBreakMode.WordWrap,
+                });
+            }
+
+            AiSheetBody.Children.Add(AiSectionLabel("当前阶段 · 具体步骤"));
+            var stepControls = new List<DraftStepControls>();
+            foreach (var step in draft.Steps.Take(5))
+            {
+                stepControls.Add(NewDraftStepControls(step));
+            }
+            if (stepControls.Count == 0) stepControls.Add(NewDraftStepControls(new AiGoalStepDraft()));
+
+            var stepsHost = new VerticalStackLayout { Spacing = 8 };
+            AiSheetBody.Children.Add(stepsHost);
+
+            void RenderSteps()
+            {
+                stepsHost.Children.Clear();
+                for (int i = 0; i < stepControls.Count; i++)
+                {
+                    var control = stepControls[i];
+                    int index = i;
+
+                    var remove = SmallButton("删除", "#F9E7E7", "#A32D2D");
+                    remove.IsVisible = stepControls.Count > 1;
+                    remove.Clicked += (_, _) =>
+                    {
+                        if (stepControls.Count <= 1) return;
+                        stepControls.Remove(control);
+                        RenderSteps();
+                    };
+
+                    var head = new Grid
+                    {
+                        ColumnDefinitions =
+                        {
+                            new ColumnDefinition(GridLength.Star),
+                            new ColumnDefinition(GridLength.Auto),
+                        },
+                    };
+                    head.Add(AiFieldLabel($"步骤 {index + 1}"), 0);
+                    head.Add(remove, 1);
+
+                    var box = new Border
+                    {
+                        Stroke = CardStroke,
+                        StrokeThickness = 1,
+                        BackgroundColor = Color.FromArgb("#FAF9F5"),
+                        Padding = new Thickness(8, 6),
+                        Content = new VerticalStackLayout
+                        {
+                            Spacing = 5,
+                            Children =
+                            {
+                                head,
+                                AiFormRow("名称", control.Title),
+                                AiFormRow("事情片", control.Piece),
+                                AiFormRow("预计", control.Minutes),
+                                AiFormRow("验收", control.DefinitionOfDone),
+                            },
+                        },
+                    };
+                    stepsHost.Children.Add(box);
+                }
+
+                var add = SmallButton("＋ 添加步骤", "#EAF3DE", "#3B6D11");
+                add.IsEnabled = stepControls.Count < 5;
+                add.HorizontalOptions = LayoutOptions.Start;
+                add.Clicked += (_, _) =>
+                {
+                    if (stepControls.Count >= 5) return;
+                    stepControls.Add(NewDraftStepControls(new AiGoalStepDraft()));
+                    RenderSteps();
+                };
+                stepsHost.Children.Add(add);
+            }
+            RenderSteps();
+
+            var validation = new Label
+            {
+                Text = string.Empty,
+                FontSize = 11,
+                TextColor = DangerRed,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+            AiSheetBody.Children.Add(validation);
+
+            var commit = SmallButton("创建目标并写入", "#185FA5", "#FFFFFF");
+            commit.FontSize = 13;
+            commit.HeightRequest = 42;
+            commit.Clicked += async (_, _) =>
+            {
+                var edited = ReadEditedDraft(
+                    objective, routeEditor, krControls, stepControls, out string error);
+                if (edited is null)
+                {
+                    validation.Text = error;
+                    return;
+                }
+
+                var saved = await SaveAiDraftAsGoalAsync(idea, edited);
+                if (!saved.Ok)
+                {
+                    validation.Text = saved.Error;
+                    return;
+                }
+
+                HideAiSheet();
+                ShowStatus($"已创建目标「{Shorten(edited.Objective, 18)}」，首个步骤已准备开始。");
+            };
+            AiSheetBody.Children.Add(commit);
+
+            var cancel = SmallButton("取消", "#F1EFE8", "#5F5E5A");
+            cancel.HeightRequest = 36;
+            cancel.Clicked += (_, _) => HideAiSheet();
+            AiSheetBody.Children.Add(cancel);
+        }
+
+        private DraftStepControls NewDraftStepControls(AiGoalStepDraft step) => new()
+        {
+            Title = SheetEntry("步骤名称", step.Title, 120),
+            Piece = BuildAiPiecePicker(step.PieceCode),
+            Minutes = SheetEntry("分钟", step.EstimateMin > 0 ? step.EstimateMin.ToString() : "30", 4, numeric: true),
+            DefinitionOfDone = SheetEditor("完成后能看到或检查的结果", step.DefinitionOfDone, 62),
+        };
+
+        private static AiGoalDraft? ReadEditedDraft(
+            Entry objective,
+            Editor routeEditor,
+            IReadOnlyList<DraftKeyResultControls> krControls,
+            IReadOnlyList<DraftStepControls> stepControls,
+            out string error)
+        {
+            error = string.Empty;
+            string title = (objective.Text ?? string.Empty).Trim();
+            if (title.Length == 0)
+            {
+                error = "目标不能为空。";
+                return null;
+            }
+            if (title.Length > 60)
+            {
+                error = "目标名称不能超过 60 字。";
+                return null;
+            }
+
+            var phases = (routeEditor.Text ?? string.Empty)
+                .Replace("\r", string.Empty)
+                .Split('\n', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                .Where(x => x.Length > 0)
+                .Distinct(StringComparer.Ordinal)
+                .ToList();
+            if (phases.Count == 0)
+            {
+                error = "至少保留一个阶段。";
+                return null;
+            }
+            if (phases.Count > 6)
+            {
+                error = "阶段路线最多保留 6 行。";
+                return null;
+            }
+
+            var keyResults = new List<AiGoalKeyResultDraft>();
+            foreach (var control in krControls)
+            {
+                string statement = (control.Statement.Text ?? string.Empty).Trim();
+                string targetText = (control.TargetText.Text ?? string.Empty).Trim();
+                string evidence = (control.Evidence.Text ?? string.Empty).Trim();
+                if (statement.Length == 0 && targetText.Length == 0 && evidence.Length == 0) continue;
+                if (statement.Length == 0)
+                {
+                    error = "关键结果的结果描述不能为空。";
+                    return null;
+                }
+                if (evidence.Length == 0)
+                {
+                    error = "每条关键结果都要有一个可检查的验收证据。";
+                    return null;
+                }
+                keyResults.Add(new AiGoalKeyResultDraft
+                {
+                    Statement = statement,
+                    TargetText = targetText,
+                    TargetValue = control.TargetValue,
+                    Unit = control.Unit,
+                    Evidence = evidence,
+                });
+            }
+            if (keyResults.Count == 0)
+            {
+                error = "至少保留一条关键结果。";
+                return null;
+            }
+
+            var steps = new List<AiGoalStepDraft>();
+            foreach (var control in stepControls)
+            {
+                string stepTitle = (control.Title.Text ?? string.Empty).Trim();
+                string dod = (control.DefinitionOfDone.Text ?? string.Empty).Trim();
+                string minuteText = (control.Minutes.Text ?? string.Empty).Trim();
+                if (stepTitle.Length == 0 && dod.Length == 0 && minuteText.Length == 0) continue;
+                if (stepTitle.Length == 0)
+                {
+                    error = "步骤名称不能为空。";
+                    return null;
+                }
+                if (dod.Length == 0)
+                {
+                    error = "每个步骤都要写一条可检查的完成标准。";
+                    return null;
+                }
+                if (!int.TryParse(minuteText, out int minutes) || minutes < 5 || minutes > 1440)
+                {
+                    error = "步骤预计时间需要填 5~1440 分钟。";
+                    return null;
+                }
+
+                int pieceIndex = control.Piece.SelectedIndex;
+                string piece = pieceIndex >= 0 && pieceIndex < Pieces.All.Count
+                    ? Pieces.All[pieceIndex].Code
+                    : "work";
+                steps.Add(new AiGoalStepDraft
+                {
+                    Title = stepTitle,
+                    PieceCode = piece,
+                    EstimateMin = minutes,
+                    DefinitionOfDone = dod,
+                });
+            }
+            if (steps.Count == 0)
+            {
+                error = "至少保留一个可执行步骤。";
+                return null;
+            }
+
+            return new AiGoalDraft
+            {
+                Objective = title,
+                PhaseTitle = phases[0],
+                Phases = phases,
+                KeyResults = keyResults,
+                Steps = steps,
+            };
+        }
+
+        private async Task<(bool Ok, string Error)> SaveAiDraftAsGoalAsync(
+            LocalIdea idea, AiGoalDraft draft)
+        {
+            try
+            {
+                var all = (await _goals.GetByRangeAsync(0, long.MaxValue))
+                    .Where(g => !g.Deleted)
+                    .ToList();
+
+                if (all.Any(g => string.Equals(g.SourceIdeaId, idea.Id, StringComparison.Ordinal)))
+                {
+                    return (false, "这条计划已经有目标了。");
+                }
+
+                if (all.Count(g => g.Status == 0) >= 3)
+                {
+                    return (false, "已有 3 个进行中的目标，先在目标总览暂停一个再创建。");
+                }
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                bool hasCurrent = all.Any(g => g.IsCurrent);
+                var stepIds = draft.Steps.Select(_ => Guid.NewGuid().ToString("N")).ToList();
+
+                var goal = new LocalGoal
+                {
+                    Id = Guid.NewGuid().ToString("N"),
+                    Title = draft.Objective,
+                    Status = 0,
+                    NextStep = draft.Steps[0].Title,
+                    SourceIdeaId = idea.Id,
+                    CurrentStepId = stepIds[0],
+                    KeyResultsJson = GoalPlanJson.SerializeKeyResults(draft.KeyResults),
+                    PhasePlanJson = GoalPlanJson.SerializePhases(draft.Phases),
+                    IsCurrent = !hasCurrent,
+                    StartedAt = now,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    Deleted = false,
+                    Synced = false,
+                    SyncedAt = 0,
+                };
+                await _goals.InsertAsync(goal);
+
+                for (int i = 0; i < draft.Steps.Count; i++)
+                {
+                    var source = draft.Steps[i];
+                    var step = new LocalGoalStep
+                    {
+                        Id = stepIds[i],
+                        GoalId = goal.Id,
+                        Title = source.Title,
+                        Status = i == 0 ? 1 : 0,
+                        PieceCode = Pieces.Canonical(source.PieceCode),
+                        EstimateMin = source.EstimateMin,
+                        DefinitionOfDone = source.DefinitionOfDone,
+                        Phase = 1,
+                        SourceIdeaId = string.Empty,
+                        SortOrder = (i + 1) * 10,
+                        CreatedAt = now,
+                        UpdatedAt = now,
+                        Deleted = false,
+                        Synced = false,
+                        SyncedAt = 0,
+                    };
+                    await _goalSteps.InsertAsync(step);
+                }
+
+                idea.GoalId = goal.Id;
+                idea.UpdatedAt = now;
+                idea.TouchedAt = now;
+                idea.Synced = false;
+                await _ideas.UpdateAsync(idea);
+
+                _ = _goalSync.SyncAsync();
+                _ = _goalStepSync.SyncAsync();
+                _ = _ideaSync.SyncAsync();
+                await LoadAsync();
+                return (true, string.Empty);
+            }
+            catch (Exception ex)
+            {
+                return (false, "写入失败：" + ex.Message);
+            }
+        }
+
+        private void ShowAiLoading(string title, string text)
+        {
+            BeginAiSheet(title);
+            AiSheetBody.Children.Add(new ActivityIndicator
+            {
+                IsRunning = true,
+                Color = LinkBlue,
+                HorizontalOptions = LayoutOptions.Center,
+                Margin = new Thickness(0, 18),
+            });
+            AiSheetBody.Children.Add(new Label
+            {
+                Text = text,
+                FontSize = 12,
+                TextColor = Muted,
+                HorizontalTextAlignment = TextAlignment.Center,
+            });
+        }
+
+        private void ShowAiError(string message)
+        {
+            BeginAiSheet("这次没拆出来");
+            AiSheetBody.Children.Add(AiSectionLabel(
+                string.IsNullOrWhiteSpace(message) ? "可以重试，或用手动转目标。" : message));
+            var close = SmallButton("关闭", "#F1EFE8", "#5F5E5A");
+            close.HeightRequest = 38;
+            close.Clicked += (_, _) => HideAiSheet();
+            AiSheetBody.Children.Add(close);
+        }
+
+        private void BeginAiSheet(string title)
+        {
+            double screen = Height > 0 ? Height : 800;
+            double cardMax = Math.Max(320, screen * 0.84);
+            AiSheetCard.MaximumHeightRequest = cardMax;
+            AiSheetScroll.MaximumHeightRequest = Math.Max(240, cardMax - 56);
+            AiSheetTitle.Text = title;
+            AiSheetBody.Children.Clear();
+            AiSheetHost.IsVisible = true;
+            _ = AiSheetScroll.ScrollToAsync(0, 0, false);
+        }
+
+        private void HideAiSheet()
+        {
+            AiSheetHost.IsVisible = false;
+            AiSheetBody.Children.Clear();
+        }
+
+        private void OnAiSheetBackdropTapped(object? sender, TappedEventArgs e) => HideAiSheet();
+
+        private void OnAiSheetCardTapped(object? sender, TappedEventArgs e)
+        {
+        }
+
+        private Picker BuildAiPiecePicker(string code)
+        {
+            string canonical = Pieces.Canonical(code);
+            var picker = new Picker
+            {
+                FontSize = 12,
+                HeightRequest = 38,
+                TextColor = Ink,
+                BackgroundColor = Colors.White,
+            };
+            int selected = 0;
+            for (int i = 0; i < Pieces.All.Count; i++)
+            {
+                picker.Items.Add(Pieces.All[i].DefaultName);
+                if (string.Equals(Pieces.All[i].Code, canonical, StringComparison.Ordinal))
+                    selected = i;
+            }
+            picker.SelectedIndex = selected;
+            return picker;
+        }
+
+        private static Entry SheetEntry(string placeholder, string text, int maxLength, bool numeric = false) => new()
+        {
+            Text = text ?? string.Empty,
+            Placeholder = placeholder,
+            MaxLength = maxLength,
+            Keyboard = numeric ? Keyboard.Numeric : Keyboard.Default,
+            FontSize = 12,
+            HeightRequest = 38,
+            TextColor = Ink,
+            PlaceholderColor = Faint,
+            BackgroundColor = Colors.White,
+        };
+
+        private static Editor SheetEditor(string placeholder, string text, double height) => new()
+        {
+            Text = text ?? string.Empty,
+            Placeholder = placeholder,
+            FontSize = 12,
+            HeightRequest = height,
+            TextColor = Ink,
+            PlaceholderColor = Faint,
+            BackgroundColor = Colors.White,
+        };
+
+        private static Grid AiFormRow(string label, View control)
+        {
+            var grid = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(new GridLength(52)),
+                    new ColumnDefinition(new GridLength(1, GridUnitType.Star)),
+                },
+                ColumnSpacing = 8,
+            };
+            grid.Add(new Label
+            {
+                Text = label,
+                FontSize = 11,
+                TextColor = Muted,
+                VerticalOptions = LayoutOptions.Center,
+            }, 0);
+            grid.Add(control, 1);
+            return grid;
+        }
+
+        private static Label AiSectionLabel(string text) => new()
+        {
+            Text = text,
+            FontSize = 12,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Ink,
+            LineBreakMode = LineBreakMode.WordWrap,
+        };
+
+        private static Label AiFieldLabel(string text) => new()
+        {
+            Text = text,
+            FontSize = 10,
+            FontAttributes = FontAttributes.Bold,
+            TextColor = Muted,
         };
 
         /// <summary>

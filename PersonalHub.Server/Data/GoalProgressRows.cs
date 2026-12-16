@@ -38,6 +38,12 @@ namespace personalHub.Server.Data
         [Column("completed_at")]
         public long CompletedAt { get; set; }
 
+        [Column("definition_of_done")]
+        public string? DefinitionOfDone { get; set; }
+
+        [Column("phase")]
+        public int Phase { get; set; }
+
         [Column("sort_order")]
         public int SortOrder { get; set; }
 

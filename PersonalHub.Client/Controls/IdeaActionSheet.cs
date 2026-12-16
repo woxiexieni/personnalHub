@@ -1,3 +1,6 @@
+using PersonalHub.Client.Data;
+using System.Windows.Input;
+
 namespace PersonalHub.Client.Controls
 {
     /// <summary>
@@ -11,23 +14,42 @@ namespace PersonalHub.Client.Controls
     /// 面板只负责"展示 + 关掉 + 回调"，不执行任何动作 ——
     /// 写动作的实现都在 IdeaListPage 里（它们要查库、刷新列表、触发同步）。
     /// </summary>
+    /// 
+
+    public enum IdeaActionKind
+    {
+        Restore,//恢复
+        Practice,//信念练习
+        ToGoal,//转目标
+        ToggleDone,//处理完毕
+        EditArtifact,//留成果
+        ViewArtifact,//看成果
+        MakeBelief,//转信念
+        LinkTo,//关联到
+        ChangeKind,//修改类型
+        Delete,//删除想法
+    }
+
     public sealed class IdeaActionSheet : ContentPage
     {
         /// <summary>面板上的一个动作。颜色给浅色主题的固定值 —— 面板本身是浅色底，不做深色适配（同 SettingsSheet）。</summary>
         public sealed class Item
         {
-            public Item(string label, Func<Task> run,
+            public Item(string label, IdeaActionKind kind,LocalIdea Idea,
                 string bg = "#FFFFFF", string fg = "#2C2C2A", bool bold = false)
             {
                 Label = label;
-                Run = run;
+                Kind = kind;
+                idea = Idea;
                 Bg = bg;
                 Fg = fg;
                 Bold = bold;
             }
 
             public string Label { get; }
-            public Func<Task> Run { get; }
+            public IdeaActionKind Kind { get; }
+
+            public LocalIdea idea { get; set; }
             public string Bg { get; }
             public string Fg { get; }
             public bool Bold { get; }
@@ -37,15 +59,16 @@ namespace PersonalHub.Client.Controls
         private readonly string _title;
         private readonly string _subtitle;
         private readonly IReadOnlyList<Item> _actions;
+        private ICommand _command;
 
-        public static async Task ShowAsync(string title, string subtitle, IReadOnlyList<Item> actions)
+        public static async Task ShowAsync(string title, string subtitle, IReadOnlyList<Item> actions ,ICommand command)
         {
             if (_open || actions.Count == 0) return;
             _open = true;
             try
             {
                 await Shell.Current.Navigation.PushModalAsync(
-                    new IdeaActionSheet(title, subtitle, actions), true);
+                    new IdeaActionSheet(title, subtitle, actions,command), true);
             }
             catch
             {
@@ -53,13 +76,16 @@ namespace PersonalHub.Client.Controls
             }
         }
 
-        private IdeaActionSheet(string title, string subtitle, IReadOnlyList<Item> actions)
+        private IdeaActionSheet(string title, string subtitle, IReadOnlyList<Item> actions,ICommand command)
         {
             _title = title;
             _subtitle = subtitle;
             _actions = actions;
+            _command = command;
 
-            BackgroundColor = Color.FromArgb("#66000000");
+            // 遮罩调浅：原来 #66000000（40% 黑）在浅色列表页上像糊了一块黑屏，
+            // 用户误以为是渲染错误。保留一点点压暗区分层级即可。
+            BackgroundColor = Color.FromArgb("#22000000");
 
             var stack = new VerticalStackLayout { Spacing = 0, Padding = new Thickness(18, 0) };
 
@@ -117,31 +143,27 @@ namespace PersonalHub.Client.Controls
                 Margin = new Thickness(0, 12, 0, 10),
             });
 
-            foreach (var a in _actions)
+            foreach (var action in _actions)
             {
                 var btn = new Button
                 {
-                    Text = a.Label,
+                    Text = action.Label,
                     FontSize = 14,
-                    FontAttributes = a.Bold ? FontAttributes.Bold : FontAttributes.None,
+                    FontAttributes = action.Bold ? FontAttributes.Bold : FontAttributes.None,
                     HorizontalOptions = LayoutOptions.Fill,
                     HeightRequest = 46,
                     Padding = new Thickness(14, 0),
                     CornerRadius = 10,
-                    BackgroundColor = Color.FromArgb(a.Bg),
-                    TextColor = Color.FromArgb(a.Fg),
+                    BackgroundColor = Color.FromArgb(action.Bg),
+                    TextColor = Color.FromArgb(action.Fg),
                     Margin = new Thickness(0, 0, 0, 8),
+                   Command=_command,
+                   CommandParameter= action
                 };
-                var run = a.Run;
-                btn.Clicked += async (_, _) =>
-                {
-                    await CloseAsync();
-                    try { await run(); }
-                    catch { /* 动作自己的处理器负责报错，面板不背锅 */ }
-                };
+               
+                
                 stack.Children.Add(btn);
             }
-
             var panel = new Border
             {
                 BackgroundColor = Color.FromArgb("#FAFAF8"),
@@ -172,6 +194,21 @@ namespace PersonalHub.Client.Controls
             grid.Add(outside, 0, 0);
             grid.Add(panel, 0, 1);
             Content = grid;
+        }
+
+        // 硬件返回键关掉 modal 时不走 CloseAsync，_open 会永久卡 true，
+        // 之后所有"更多…"点击都被 `if (_open) return` 静默吞掉。
+        protected override bool OnBackButtonPressed()
+        {
+            _ = CloseAsync();
+            return true;
+        }
+
+        // 任何绕过 CloseAsync 的关闭路径都在这里兜底复位。
+        protected override void OnDisappearing()
+        {
+            base.OnDisappearing();
+            _open = false;
         }
 
         private async Task CloseAsync()

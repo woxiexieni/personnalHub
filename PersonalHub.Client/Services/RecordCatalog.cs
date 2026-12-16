@@ -57,6 +57,9 @@ namespace PersonalHub.Client.Services
         /// <summary>信念拼词（玩具，带 ?id= 指定哪条想法）。不挂在目录里，从想法行上进。</summary>
         public const string BeliefGameRoute = "belief/game";
 
+        /// <summary>R32：新增待办（带重复/奖励属性）。从日历页 + 号进，不在目录里。</summary>
+        public const string TodoEntryRoute = "todo/entry";
+
         /// <summary>问题卡列表路由（R7.1）：随时可翻的"债"清单。</summary>
         public const string ProblemRoute = "problem/list";
 

@@ -354,6 +354,12 @@ namespace PersonalHub.Client.Data
         /// <summary>当前关注的小项；只做标记，不限制其他小项存在。</summary>
         public string CurrentStepId { get; set; } = string.Empty;
 
+        /// <summary>AI 草案确认后的 1~3 条关键结果（JSON 数组）。</summary>
+        public string KeyResultsJson { get; set; } = string.Empty;
+
+        /// <summary>目标阶段路线（JSON 字符串数组）。</summary>
+        public string PhasePlanJson { get; set; } = string.Empty;
+
         /// <summary>录入时新块默认归它。全局最多一个为 true。</summary>
         public bool IsCurrent { get; set; }
 

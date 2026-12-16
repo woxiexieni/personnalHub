@@ -37,6 +37,12 @@ namespace personalHub.Server.Data
         [Column("current_step_id")]
         public string? CurrentStepId { get; set; }
 
+        [Column("key_results_json")]
+        public string? KeyResultsJson { get; set; }
+
+        [Column("phase_plan_json")]
+        public string? PhasePlanJson { get; set; }
+
         /// <summary>录入时新块默认归它。全局最多一个为 1。</summary>
         [Column("is_current")]
         public int IsCurrent { get; set; }

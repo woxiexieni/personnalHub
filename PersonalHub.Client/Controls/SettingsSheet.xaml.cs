@@ -73,6 +73,21 @@ namespace PersonalHub.Client.Controls
             await Shell.Current.Navigation.PushAsync(page, true);
         }
 
+        // 硬件返回键关掉 modal 时不走 CloseAsync，_open 会永久卡 true，
+        // 之后所有设置按钮点击都被 `if (_open) return` 静默吞掉 —— 表现就是"点了没效果"。
+        protected override bool OnBackButtonPressed()
+        {
+            _ = CloseAsync();
+            return true;
+        }
+
+        // 手势/系统关闭等任何绕过 CloseAsync 的路径都在这里兜底复位。
+        protected override void OnDisappearing()
+        {
+            base.OnDisappearing();
+            _open = false;
+        }
+
         private async Task CloseAsync()
         {
             try

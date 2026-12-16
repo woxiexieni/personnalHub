@@ -1,0 +1,103 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.TodoEntryPage"
+             Title="新增待办"
+             BackgroundColor="#FAF9F5">
+
+    <!--
+        R32 新增待办。核心只有一个输入框（防"还没填完就放弃"）。
+        属性收进一个默认折叠的区：重复 / 时间 / 奖励 / 提醒 / 目标小项。
+        提醒 UI 保留但本版不实现（用户明确要求）。
+    -->
+    <ScrollView>
+        <VerticalStackLayout Padding="20,14" Spacing="12">
+
+            <Label Text="要干什么？一句话就行。" FontSize="13" TextColor="{StaticResource Gray500}"/>
+
+            <Border Style="{StaticResource FieldBorder}">
+                <Editor x:Name="TextEditor"
+                        Style="{StaticResource FieldEditor}"
+                        Placeholder="比如：每天发呆10分钟 / 写完口播稿"
+                        MinimumHeightRequest="90" FontSize="16" MaxLength="500"/>
+            </Border>
+
+            <!-- 属性区（默认折叠） -->
+            <Border Stroke="#E3E0D8" StrokeThickness="1" Padding="12,10"
+                    BackgroundColor="#FFFFFF">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="10"/>
+                </Border.StrokeShape>
+                <Border.GestureRecognizers>
+                    <TapGestureRecognizer Tapped="OnToggleAttrs"/>
+                </Border.GestureRecognizers>
+                <Grid ColumnDefinitions="Auto,*,Auto" ColumnSpacing="8" VerticalOptions="Center">
+                    <Label x:Name="AttrChevron" Text="▸" FontSize="13" TextColor="#888780" VerticalOptions="Center"/>
+                    <Label Grid.Column="1" Text="重复 / 时间 / 奖励…" FontSize="13" TextColor="#5F5E5A" VerticalOptions="Center"/>
+                    <Label x:Name="AttrSummary" Grid.Column="2" Text="一次性" FontSize="11" TextColor="#B4B2A9" VerticalOptions="Center"/>
+                </Grid>
+            </Border>
+
+            <VerticalStackLayout x:Name="AttrsBox" Spacing="14" IsVisible="False" Padding="2,0,2,4">
+
+                <!-- 重复 -->
+                <VerticalStackLayout Spacing="6">
+                    <Label Text="重复" FontSize="12" TextColor="{StaticResource Gray500}"/>
+                    <Grid x:Name="RepeatRow" ColumnDefinitions="*,*" ColumnSpacing="8"/>
+                </VerticalStackLayout>
+
+                <!-- 自定义重复的目标天数 / 窗口天数 -->
+                <Grid x:Name="CustomRepeatBox" IsVisible="False" ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="目标次数（如 5）" FontSize="11" TextColor="{StaticResource Gray500}"/>
+                        <Entry x:Name="TargetEntry" Text="5" Keyboard="Numeric" FontSize="15"
+                               BackgroundColor="#FFFFFF" Placeholder="5"/>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Spacing="4">
+                        <Label Text="在几天内（如 7）" FontSize="11" TextColor="{StaticResource Gray500}"/>
+                        <Entry x:Name="WindowEntry" Text="7" Keyboard="Numeric" FontSize="15"
+                               BackgroundColor="#FFFFFF" Placeholder="7"/>
+                    </VerticalStackLayout>
+                </Grid>
+
+                <!-- 截止日期 + 提醒时间（都非强制，同一行） -->
+                <Grid ColumnDefinitions="*,*" ColumnSpacing="12">
+                    <VerticalStackLayout Grid.Column="0" Spacing="4">
+                        <Label Text="截止日期（可不设）" FontSize="11" TextColor="{StaticResource Gray500}"/>
+                        <DatePicker x:Name="DeadlinePicker" FontSize="15" BackgroundColor="#FFFFFF"/>
+                    </VerticalStackLayout>
+                    <VerticalStackLayout Grid.Column="1" Spacing="4">
+                        <Label Text="提醒我几点（可不设）" FontSize="11" TextColor="{StaticResource Gray500}"/>
+                        <TimePicker x:Name="TimeField" FontSize="15" BackgroundColor="#FFFFFF"/>
+                    </VerticalStackLayout>
+                </Grid>
+
+                <!-- 奖励（仅自定义重复可填） -->
+                <VerticalStackLayout x:Name="RewardBox" Spacing="4" IsVisible="False">
+                    <Label Text="集满奖励" FontSize="11" TextColor="{StaticResource Gray500}"/>
+                    <Entry x:Name="RewardEntry" Text="" FontSize="15" BackgroundColor="#FFFFFF"
+                           Placeholder="比如：奶茶一杯"/>
+                </VerticalStackLayout>
+
+                <!-- 提醒（UI 保留，本版不实现） -->
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                    <Label Text="到点提醒（功能开发中，先留着）" FontSize="12" TextColor="#B4B2A9"
+                           VerticalOptions="Center"/>
+                    <Switch x:Name="ReminderSwitch" IsEnabled="False" OnColor="#C9D8EA" Grid.Column="1"/>
+                </Grid>
+
+            </VerticalStackLayout>
+
+            <Button x:Name="SaveBtn" Text="加为待办" HeightRequest="46" Margin="0,4,0,0"
+                    Clicked="OnSave"/>
+
+            <Label x:Name="StatusLabel" Text="" FontSize="12" TextColor="#888780" LineBreakMode="WordWrap"/>
+
+            <Label Text="普通待办落实就消失；设了重复的会打卡攒进度，达标后能「再来一轮」继续。"
+                   FontSize="11" TextColor="{StaticResource Gray500}" LineBreakMode="WordWrap"
+                   Margin="0,10,0,0"/>
+
+        </VerticalStackLayout>
+    </ScrollView>
+
+</ContentPage>

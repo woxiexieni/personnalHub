@@ -43,6 +43,7 @@ namespace PersonalHub.Client
         // 15 分钟只取最后一个包名，等于把中间发生的一切都丢了。
         private const long UsageTickMs = 60_000L;
         private const long UsageLookbackMs = 30 * 60_000L;
+        private const long PaymentListenerCheckMs = 5 * 60_000L;
 
         private ScreenStateReceiver? _screenReceiver;
         private NetworkProbe? _netCallback;
@@ -53,6 +54,7 @@ namespace PersonalHub.Client
         private long _lastUsagePollAt;
         private string _lastForegroundPkg = string.Empty;
         private bool _screenInteractive;
+        private long _lastPaymentListenerCheckAt;
 
         public override void OnCreate()
         {
@@ -327,6 +329,7 @@ namespace PersonalHub.Client
             _usageTick = new Java.Lang.Runnable(() =>
             {
                 PollUsageOnce();
+                CheckPaymentListenerWatchdog();
                 _handler!.PostDelayed(_usageTick!, UsageTickMs);
             });
             _handler.Post(_usageTick);
@@ -375,6 +378,18 @@ namespace PersonalHub.Client
                 }
             }
             catch { /* 没授权 / 系统限制 —— 这一拍放弃，下一拍再试 */ }
+        }
+
+        private void CheckPaymentListenerWatchdog()
+        {
+            try
+            {
+                long now = Java.Lang.JavaSystem.CurrentTimeMillis();
+                if (now - _lastPaymentListenerCheckAt < PaymentListenerCheckMs) return;
+                _lastPaymentListenerCheckAt = now;
+                PaymentListenerHelper.EnsureConnected();
+            }
+            catch { }
         }
 
         // ============================================================

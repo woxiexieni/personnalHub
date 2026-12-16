@@ -76,6 +76,15 @@ namespace PersonalHub.Client.common.Resource {
         }
         
         /// <summary>
+        ///   Looks up a localized string similar to 自动记账.
+        /// </summary>
+        internal static string IsAutoRecordMoneyOpen {
+            get {
+                return ResourceManager.GetString("IsAutoRecordMoneyOpen", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   Looks up a localized string similar to 选择语言.
         /// </summary>
         internal static string languageChoose {

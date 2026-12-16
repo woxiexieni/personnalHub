@@ -24,14 +24,15 @@ namespace PersonalHub.Client
             LocalRecordStore<LocalGoal> goals,
             LocalRecordStore<LocalPendingSegment> segments,
             PieceSettings pieces,
-            SysConfigParam sysConfig)
+            SysConfigParam sysConfig,
+            TodoService todos)
         {
             InitializeComponent();
 
             _segments = segments;
             _pieces = pieces;
             _sysConfig = sysConfig;
-            _items = OverviewCatalog.Build(expenses, blocks, goals);
+            _items = OverviewCatalog.Build(expenses, blocks, goals, todos);
             BindableLayout.SetItemsSource(ViewRows, _items);
         }
 

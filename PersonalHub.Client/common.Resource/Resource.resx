@@ -123,6 +123,9 @@
   <data name="ClickChange" xml:space="preserve">
     <value>点击切换</value>
   </data>
+  <data name="IsAutoRecordMoneyOpen" xml:space="preserve">
+    <value>自动记账</value>
+  </data>
   <data name="languageChoose" xml:space="preserve">
     <value>选择语言</value>
   </data>

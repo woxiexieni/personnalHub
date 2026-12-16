@@ -407,6 +407,10 @@ message Goal {
     // ---- R16：目标来自未成形计划，并指向当前小项 ----
     optional string source_idea_id = 12;  // 新目标必填；老目标可为空
     optional string current_step_id = 13; // 当前关注的小项；空 = 未选择
+
+    // ---- AI 目标草案落地后的稳定结果 ----
+    optional string key_results_json = 14; // 1~3 条关键结果（JSON 数组）
+    optional string phase_plan_json = 15;  // 阶段路线标题（JSON 字符串数组）
 }
 
 message UploadGoalsRequest {
@@ -440,6 +444,8 @@ message GoalStep {
     optional string reason = 13;                      // 阻塞/放弃原因（按 status 区分语义）
     optional string artifact_uri = 14;                // 成果链接（obsidian:// 等 URI）；空 = 没填
     optional int64 completed_at = 15 [default = 0];   // 切到「完成」的时刻；0 = 未完成
+    optional string definition_of_done = 16;          // 可验证的完成标准；空 = 未写
+    optional int32 phase = 17 [default = 0];          // 所属阶段；1 起，0 = 老数据未分阶段
 }
 
 message UploadGoalStepsRequest { repeated GoalStep steps = 1; }
@@ -775,6 +781,10 @@ service AiService {
     // 目标 30 天归纳：客户端算好事实，服务端只做归纳，**不建议**。
     // 这是 OPDCA 里的 A（处理）：用用户自己的记录，把他说不出口的那个共同点说出来。
     rpc CommentGoal (GoalFacts) returns (GoalComment);
+    // AI 目标拆解：未成形计划 → 可编辑目标草案；服务端不写库，用户确认后客户端才落盘。
+    rpc DecomposeGoal (DecomposeGoalRequest) returns (DecomposeGoalResponse);
+    // 基于真实步骤状态与时间块复盘，并只在阶段结束后提议下一阶段；同样只返回草案。
+    rpc ReviewGoal (ReviewGoalRequest) returns (ReviewGoalResponse);
 }
 
 message AiStatusResponse {
@@ -869,6 +879,58 @@ message GoalComment {
     optional bool ok = 1 [default = false];
     repeated string lines = 2;        // 2~4 行，每行 ≤40 字，只归纳
     optional string error_msg = 3;
+}
+
+// ============ AI 目标拆解 / 复盘 ============
+
+message DecomposeGoalRequest {
+    optional string idea_id = 1;
+    optional string note = 2;         // 用户对 AI 唯一澄清问题的补充
+}
+
+message GoalKeyResultDraft {
+    optional string statement = 1;    // 可验证的结果，不是动作
+    optional string target_text = 2;  // 面向用户的目标值，如「4 条」
+    optional int32 target_value = 3 [default = 0];
+    optional string unit = 4;
+    optional string evidence = 5;     // 验收证据
+}
+
+message GoalStepDraft {
+    optional string title = 1;
+    optional string piece_code = 2;
+    optional int32 estimate_min = 3 [default = 0];
+    optional string definition_of_done = 4;
+}
+
+message GoalDraft {
+    optional string objective = 1;    // 一个目标
+    optional string phase_title = 2;  // 当前阶段
+    repeated string phases = 3;       // 3~5 个阶段标题
+    repeated GoalKeyResultDraft key_results = 4;
+    repeated GoalStepDraft steps = 5; // 只展开当前阶段的 2~5 步
+    repeated string assumptions = 6;  // AI 为避免编造而写下的假设
+}
+
+message DecomposeGoalResponse {
+    optional bool ok = 1 [default = false];
+    optional bool needs_clarification = 2 [default = false];
+    optional string question = 3;     // 最多一个问题
+    optional GoalDraft draft = 4;
+    optional string error_msg = 5;
+}
+
+message ReviewGoalRequest {
+    optional string goal_id = 1;
+}
+
+message ReviewGoalResponse {
+    optional bool ok = 1 [default = false];
+    optional string summary = 2;      // 只基于真实记录的一句话归纳
+    repeated string advice = 3;       // 1~3 条具体建议
+    optional string next_phase_title = 4;
+    repeated GoalStepDraft next_phase_steps = 5; // 0 表示这次不建议开下一阶段
+    optional string error_msg = 6;
 }
 
 // ============ R7 事件卡：自由文字 → 结构化事件草稿 ============

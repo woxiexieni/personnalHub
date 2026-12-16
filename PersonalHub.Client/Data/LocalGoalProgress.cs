@@ -36,6 +36,12 @@ namespace PersonalHub.Client.Data
         /// <summary>预计分钟；0 = 没估。</summary>
         public int EstimateMin { get; set; }
 
+        /// <summary>可验证的完成标准（Definition of Done）；空 = 未写。</summary>
+        public string DefinitionOfDone { get; set; } = string.Empty;
+
+        /// <summary>所属阶段；1 起，0 = 老数据未分阶段。</summary>
+        public int Phase { get; set; }
+
         /// <summary>可选：从哪条想法转为小项。</summary>
         public string SourceIdeaId { get; set; } = string.Empty;
 

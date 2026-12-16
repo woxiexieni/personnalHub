@@ -12,6 +12,9 @@ namespace PersonalHub.Client
     /// </summary>
     public static class PaymentListenerHelper
     {
+        private const long RebindThrottleMs = 60_000L;
+        private static long _lastRebindRequestAt;
+
         /// <summary>
         /// 系统是否已经把监听服务连上（真正的连接状态，不是"权限名单里有没有包名"）。
         /// 由服务的 OnListenerConnected / OnListenerDisconnected 维护 —— 假开的关键就在这：
@@ -50,21 +53,43 @@ namespace PersonalHub.Client
         /// API 24+ 才有这个方法（本项目最低 21），低版本直接跳过 —— 低版本上
         /// 覆盖安装后的绑定行为不同，且用户量可以忽略。绝不抛异常。
         /// </summary>
-        public static void RequestRebind()
+        public static bool RequestRebind(bool force = true)
         {
             try
             {
-                if (!OperatingSystem.IsAndroidVersionAtLeast(24)) return;
+                if (!OperatingSystem.IsAndroidVersionAtLeast(24)) return false;
+
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                if (!force)
+                {
+                    long last = System.Threading.Interlocked.Read(ref _lastRebindRequestAt);
+                    if (now - last < RebindThrottleMs) return false;
+                }
+
+                System.Threading.Interlocked.Exchange(ref _lastRebindRequestAt, now);
 
                 var context = global::Android.App.Application.Context;
                 var component = new ComponentName(context, Java.Lang.Class.FromType(
                     typeof(PaymentNotificationListenerService)));
                 NotificationListenerService.RequestRebind(component);
+                return true;
             }
             catch
             {
                 // 重绑失败不致命：最坏退回现状（用户手动关→开权限）。
+                return false;
             }
+        }
+
+        /// <summary>
+        /// 自动重绑入口：权限没开就不碰；已经连着就返回；断开时按节流重绑。
+        /// 页面手动按钮传 force=true，周期任务和前台服务用默认节流。
+        /// </summary>
+        public static bool EnsureConnected(bool force = false)
+        {
+            if (!IsListening()) return false;
+            if (ServiceConnected) return true;
+            return RequestRebind(force);
         }
 
         /// <summary>跳到系统的「通知使用权」设置页。</summary>
