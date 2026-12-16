@@ -6,12 +6,12 @@ namespace PersonalHub.Client
     /// <summary>
     /// 「统计」页：四个档位（今日/本周/本月/本年）的支出结构。
     ///
-    /// 数据全部来自服务端 <c>GetSpendingStructure</c>，**客户端不自己算区间、不自己聚合**：
-    /// 本地只有最近 30 天的副本，拿它算"本月"必然缺数据，一旦允许本地算，
-    /// 就会出现"手机说 3200、网页说 3100"，而且两边都能自圆其说。
+    /// 联网时数据来自服务端 <c>GetSpendingStructure</c>，区间由服务端统一算，
+    /// 避免"手机说 3200、网页说 3100"两边各自圆其说。
     ///
-    /// 失败时的行为是明确的：有上次结果就显示上次结果 + 「离线」标识，没有就显示空态，
-    /// 不会假装数据是最新的。
+    /// 断网时降级：本地镜像有最近 30 天副本，用它现算一份估算显示，
+    /// 并明确打上「离线估算」标识、写清口径（近 30 天），绝不冒充服务端精确值。
+    /// 本地也没数据才退回上次内存缓存 / 空态。
     /// </summary>
     public partial class MainPage : ContentPage
     {
@@ -120,7 +120,7 @@ namespace PersonalHub.Client
                     return;
                 }
 
-                Render(fetch.Data, fetch.IsStale, fetch.Error);
+                Render(fetch.Data, fetch.IsStale, fetch.Error, fetch.IsLocalEstimate);
             }
             finally
             {
@@ -130,7 +130,7 @@ namespace PersonalHub.Client
             }
         }
 
-        private void Render(StructureDto d, bool stale, string? error)
+        private void Render(StructureDto d, bool stale, string? error, bool localEstimate)
         {
             // ---- 大数字 ----
             AmountLabel.Text = Money(d.ExpenseCents);
@@ -153,7 +153,7 @@ namespace PersonalHub.Client
                 DeltaLabel.TextColor = Muted;
             }
 
-            RangeLabel.Text = RangeText(d) + $" · {d.ExpenseCount} 笔 · 日均 {Money(d.DailyAvgCents)}";
+            RangeLabel.Text = RangeText(d, localEstimate) + $" · {d.ExpenseCount} 笔 · 日均 {Money(d.DailyAvgCents)}";
 
             // ---- 分类 / 支付方式 ----
             CategoryRows.Children.Clear();
@@ -183,7 +183,19 @@ namespace PersonalHub.Client
             EmptySection.IsVisible = d.ExpenseCount == 0 && d.IncomeCents == 0;
 
             // ---- 状态行 ----
-            if (stale)
+            if (localEstimate)
+            {
+                // 本地镜像现算的估算：明确标注口径，绝不冒充服务端精确值
+                ConnLabel.Text = "离线估算";
+                bool yearFallback = d.Period == "近30天";
+                EmptyLabel.Text = yearFallback
+                    ? "离线时只保留最近 30 天，无法统计全年，已改看近 30 天。"
+                    : "离线估算：来自手机本地最近 30 天，联网后自动切回服务端精确值。";
+                FooterLabel.Text = yearFallback
+                    ? "本地仅最近 30 天副本 · 本年无法离线统计，已显示近 30 天（" + RangeText(d, true) + "）"
+                    : "本地最近 30 天副本估算 · 口径可能与服务端略有差异 · 联网后自动更新";
+            }
+            else if (stale)
             {
                 ConnLabel.Text = "离线 · 上次结果";
                 FooterLabel.Text = $"没连上服务端（{error}），下面是上次拿到的数据，不是最新的。";
@@ -284,17 +296,19 @@ namespace PersonalHub.Client
         private static string TimeText(long unixMs)
             => DateTimeOffset.FromUnixTimeMilliseconds(unixMs).ToOffset(Period.Cst).ToString("MM-dd HH:mm");
 
-        private static string RangeText(StructureDto d)
+        private static string RangeText(StructureDto d, bool localEstimate = false)
         {
             var s = DateTimeOffset.FromUnixTimeMilliseconds(d.RangeStart).ToOffset(Period.Cst);
             var e = DateTimeOffset.FromUnixTimeMilliseconds(d.RangeEnd).ToOffset(Period.Cst).AddDays(-1); // 右开 → 回退一天
 
-            return d.Period switch
+            string range = d.Period switch
             {
                 "today" => s.ToString("yyyy-MM-dd") + "（今天）",
                 "year" => s.ToString("yyyy-MM-dd") + " ~ " + e.ToString("yyyy-MM-dd"),
+                "近30天" => s.ToString("MM-dd") + " ~ " + e.ToString("MM-dd") + "（近30天）",
                 _ => s.ToString("MM-dd") + " ~ " + e.ToString("MM-dd"),
             };
+            return localEstimate ? "本地 · " + range : range;
         }
 
         private async void OnGoRecordClicked(object sender, EventArgs e)
