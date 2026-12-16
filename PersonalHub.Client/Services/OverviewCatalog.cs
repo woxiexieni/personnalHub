@@ -33,13 +33,39 @@ namespace PersonalHub.Client.Services
         /// </summary>
         public const string PayLibraryRoute = "view/paylib";
 
+        /// <summary>
+        /// 日历/待办路由（R32）：月历打点 + 当日待办 + 重复打卡。
+        /// 用户拍板：作为概览目录里的一张卡片入口，不进底部 TabBar。
+        /// </summary>
+        public const string CalendarRoute = "view/calendar";
+
         public static List<DirectoryItem> Build(
             LocalRecordStore<LocalRecord> expenses,
             LocalRecordStore<LocalBlock> blocks,
-            LocalRecordStore<LocalGoal> goals)
+            LocalRecordStore<LocalGoal> goals,
+            TodoService todos)
         {
             return new List<DirectoryItem>
             {
+                // 日历/待办放第一张：它是每天都要打开的"今天干什么"，
+                // 其余三项是回头看的统计。看板类入口前置，符合"打开就想动手"。
+                new(
+                    title: "日历 / 待办",
+                    subtitle: "每天一件、到期打卡：能干的计划都在这张月历上",
+                    icon: "📅",
+                    route: CalendarRoute,
+                    summaryProvider: async () =>
+                    {
+                        var pending = await todos.GetPendingDaysAsync(
+                            TodoDays.AddDays(TodoDays.Today(), -30),
+                            TodoDays.AddDays(TodoDays.Today(), 30)).ConfigureAwait(false);
+                        int overdue = (await todos.GetOverdueCardsAsync().ConfigureAwait(false)).Count;
+                        if (pending.Count == 0 && overdue == 0) return null;
+                        return overdue > 0
+                            ? $"本月 {pending.Count} 天有事 · {overdue} 项逾期未处理"
+                            : $"本月 {pending.Count} 天有事";
+                    }),
+
                 new(
                     title: "支出概览",
                     subtitle: "支出 / 收入 / 结余，分类与支付方式占比",

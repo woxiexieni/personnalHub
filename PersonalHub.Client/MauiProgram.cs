@@ -76,6 +76,12 @@ namespace PersonalHub.Client
             // R6：想法（原材料仓库，与"行动"无关）
             builder.Services.AddSingleton(new LocalRecordStore<LocalIdea>(dbPath));
 
+            // R32：日历/待办（纯本地表 todo_rules / todo_checkins，不走同步四件套）。
+            // 待办本体是想法；重复规则/奖励/打卡只留在本地，换机恢复没有意义。
+            builder.Services.AddSingleton(new LocalRecordStore<LocalTodoRule>(dbPath));
+            builder.Services.AddSingleton(new LocalRecordStore<LocalTodoCheckin>(dbPath));
+            builder.Services.AddSingleton<TodoService>();
+
             // R7.1：问题卡 —— 控制环的"还债"层。
             // R7.2 起上服务端（表 + 上传 + 恢复）：判据/试法/证据是慢慢攒的长期资产，
             // 只留在单机上，换台设备就全没了。服务端仍然不替客户端做判断，
@@ -174,6 +180,8 @@ namespace PersonalHub.Client
             builder.Services.AddTransient<BeliefGamePage>();    // 想法行 → 信念拼词（R8；拼对计数 R8.2 起同步）
             builder.Services.AddTransient<ProblemListPage>();   // 目录 → 问题卡（R7.1）
             builder.Services.AddTransient<ProblemEditPage>();   // 问题卡列表/AI 建议立卡 → 建卡/编辑
+            builder.Services.AddSingleton<CalendarTodoPage>();  // 概览 → 日历/待办（R32；单例避免每次回来重建月历）
+            builder.Services.AddTransient<TodoEntryPage>();     // 日历页 + 号 → 新增待办（R32）
 
             var app = builder.Build();
 

@@ -109,6 +109,14 @@ namespace PersonalHub.Client
                 OverviewCatalog.PayLibraryRoute,
                 new ServiceRouteFactory(typeof(PayLibraryPage)));
 
+            // R32：日历/待办（概览卡片进）+ 新增待办（日历页 + 号进）
+            Routing.RegisterRoute(
+                OverviewCatalog.CalendarRoute,
+                new ServiceRouteFactory(typeof(CalendarTodoPage)));
+            Routing.RegisterRoute(
+                RecordCatalog.TodoEntryRoute,
+                new ServiceRouteFactory(typeof(TodoEntryPage)));
+
             // 以前这里还有一个「数据与恢复」页。2026-10-21 撤掉：
             // 它把"数据会不会丢"变成一件要用户记得去做的事。
             // 现在由 StartupRestoreService 在本机为空时自动跑一次，没有入口。
