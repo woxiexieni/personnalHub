@@ -23,7 +23,7 @@ namespace PersonalHub.Client
     ///   3. **卡片布局**：左「时间片信息」+ 右竖排「记入 / 忽略」；底部四个按钮
     ///      标签 / 时长 / 目标 / 备注（互斥，同时只展开一个面板，改完自动收起）。
     ///      时长用滑块（分钟）直接改，拖动停下来即生效。
-    ///   4. **点信息区看详情**：浮层列出完整信息 + 合并进来的各片段；对半劈入口也收进浮层。
+    ///   4. **点信息区看详情**：浮层列出完整信息 + 合并进来的各片段。
     ///
     /// 合并状态仍是**纯前端**（_absorbed 字典），确认/忽略那一刻才结清；
     /// 标签/时长/目标/备注的改动直接落 pending_segments（标签/时长/备注落库，目标选择沿用前端态）。
@@ -46,9 +46,6 @@ namespace PersonalHub.Client
         // ---- 当页缓存的目标/小项（LoadAsync 一次，卡片共享） ----
         private List<LocalGoal> _activeGoals = new();
         private Dictionary<string, List<LocalGoalStep>> _stepsByGoal = new();
-
-        // ---- 详情浮层当前看的段（拆成两段要考虑它） ----
-        private LocalPendingSegment? _detailSeg;
 
         public TimelineConfirmPage(
             LocalRecordStore<LocalPendingSegment> pending,
@@ -77,7 +74,6 @@ namespace PersonalHub.Client
             if (DetailOverlay.IsVisible)
             {
                 DetailOverlay.IsVisible = false;
-                _detailSeg = null;
                 return true;
             }
             return base.OnBackButtonPressed();
@@ -757,7 +753,6 @@ namespace PersonalHub.Client
         private void ShowDetail(LocalPendingSegment seg, List<LocalPendingSegment> absorbed,
             int totalMin, long fromTs, long toTs)
         {
-            _detailSeg = seg;
             DetailTitle.Text = absorbed.Count > 0 ? $"时间片详情 · 合并 {absorbed.Count + 1} 段" : "时间片详情";
             DetailBody.Children.Clear();
 
@@ -786,7 +781,6 @@ namespace PersonalHub.Client
                 }
             }
 
-            DetailSplitBtn.IsVisible = absorbed.Count == 0;
             DetailOverlay.IsVisible = true;
         }
 
@@ -814,15 +808,6 @@ namespace PersonalHub.Client
         private void OnCloseDetailClicked(object? sender, EventArgs e)
         {
             DetailOverlay.IsVisible = false;
-            _detailSeg = null;
-        }
-
-        private async void OnDetailSplitClicked(object? sender, EventArgs e)
-        {
-            var seg = _detailSeg;
-            DetailOverlay.IsVisible = false;
-            _detailSeg = null;
-            if (seg is not null) await SplitSegmentAsync(seg);
         }
 
         // ============================================================
@@ -916,50 +901,6 @@ namespace PersonalHub.Client
             _absorbed.Remove(seg.Id);
             _goalPicks.Remove(seg.Id);
             await LoadAsync();
-        }
-
-        /// <summary>
-        /// R27 对半劈：把一段从时间中点拆成两段待确认段。
-        /// 前半段沿用原记录（保留它已有的标签/归目标选择），后半段新建一条、继承证据但清空标签。
-        /// 只动 pending_segments，不碰已入库的 blocks —— 随时可拆、拆错了还能拖回去合并。
-        /// </summary>
-        private async Task SplitSegmentAsync(LocalPendingSegment seg)
-        {
-            try
-            {
-                long total = seg.EndedAt - seg.StartedAt;
-                if (total < 2 * 60_000L)   // 不足 2 分钟没得劈
-                {
-                    await DisplayAlert("没法拆", "这段不到 2 分钟，太短了拆不动。", "好");
-                    return;
-                }
-
-                long mid = seg.StartedAt + total / 2;
-                var second = new LocalPendingSegment
-                {
-                    Id = Guid.NewGuid().ToString("N"),
-                    StartedAt = mid,
-                    EndedAt = seg.EndedAt,
-                    PieceCode = string.Empty,        // 后半段重新猜/重新挑，不继承前半段的标签
-                    SourceApp = seg.SourceApp,
-                    Motion = seg.Motion,
-                    Wifi = seg.Wifi,
-                    BoundarySignal = "split",
-                    Status = 0,
-                    CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-                };
-
-                // 先把后半段插进去，再把前半段的结束时刻收到中点
-                await _pending.InsertAsync(second);
-                seg.EndedAt = mid;
-                await _pending.UpdateAsync(seg);
-
-                await LoadAsync();
-            }
-            catch (Exception ex)
-            {
-                await DisplayAlert("拆分失败", ex.Message, "好");
-            }
         }
 
         /// <summary>「剩下的按候选全部入库」：空候选段跳过（留着等人挑）。</summary>

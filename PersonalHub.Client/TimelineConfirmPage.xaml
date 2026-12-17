@@ -49,12 +49,6 @@
                         <VerticalStackLayout x:Name="DetailBody" Spacing="8"/>
                     </ScrollView>
                     <HorizontalStackLayout Spacing="10" Padding="16,8,16,14" HorizontalOptions="End">
-                        <Button x:Name="DetailSplitBtn" Text="✂ 拆成两段" FontSize="12"
-                                HeightRequest="34" Padding="12,0" BackgroundColor="Transparent"
-                                TextColor="{AppThemeBinding Light=#185FA5, Dark=#7FB4E8}"
-                                BorderWidth="1"
-                                BorderColor="{AppThemeBinding Light=#E3E0D8, Dark=#3A3A36}"
-                                Clicked="OnDetailSplitClicked"/>
                         <Button Text="关闭" FontSize="12" HeightRequest="34" Padding="14,0"
                                 Clicked="OnCloseDetailClicked"/>
                     </HorizontalStackLayout>
