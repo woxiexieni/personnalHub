@@ -63,6 +63,13 @@ namespace PersonalHub.Client.Data
         public int RewardClaimedRound { get; set; }
 
         /// <summary>
+        /// 逾期 5 步法②「缩小」：60 分最小版正文（如"写 100 字烂稿"）。
+        /// 不覆盖 Idea.Text（原意留着）；有值时卡片显示这行最小版，点它按原想法落实。
+        /// 纯本地、不进同步四件套。
+        /// </summary>
+        public string ShrunkText { get; set; } = string.Empty;
+
+        /// <summary>
         /// 本轮是否已收口（达标选"结束" / 逾期选"放弃"）。收口后不再自动铺卡。
         /// "再来一轮"时清回 false 并推进 Round。
         /// </summary>

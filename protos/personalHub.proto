@@ -638,6 +638,15 @@ message Idea {
     // 用"今天必须做"的口径会让这一格永远是空的。
     optional bool urgent = 17 [default = false];
     optional bool important = 18 [default = false];
+
+    // ---- R39：落实成果（三选一 + 图片本体）----
+    // kind：0 文字/链接（兼容老 artifact_uri）/ 1 图片 / 2 语音（占位，暂不实现）。
+    // text：文字类=链接或内容；图片/语音类=图片或录音的说明。
+    // image：压缩后的 JPEG 本体，**二进制传**，不要转 base64（会膨胀 33%）。
+    // 三种方式互斥，一条成果只带其中一种；图片一般 50~100 KB，远低于 gRPC 单条上限。
+    optional int32 artifact_kind = 19 [default = 0];
+    optional string artifact_text = 20;
+    optional bytes artifact_image = 21;
 }
 
 message UploadIdeasRequest { repeated Idea ideas = 1; }

@@ -67,6 +67,7 @@ namespace PersonalHub.Client
         private static readonly Color VoidedColor = Color.FromArgb("#C4372C");
 
         private readonly LocalRecordStore<LocalIdea> _ideas;
+        private readonly ArtifactImageStore _artifactImages;
         private readonly LocalRecordStore<LocalGoal> _goals;
         private readonly LocalRecordStore<LocalGoalStep> _goalSteps;   // R29：想法标落实时反向完成目标侧的小项
         private readonly LocalRecordStore<LocalIdeaLink> _ideaLinks;
@@ -165,7 +166,8 @@ namespace PersonalHub.Client
             RecordSyncService<LocalGoal> goalSync,
             RecordSyncService<LocalGoalStep> goalStepSync,
             RecordSyncService<LocalIdeaLink> linkSync,
-            IdeaHistoryService history)
+            IdeaHistoryService history,
+            ArtifactImageStore artifactImages)
         {
             InitializeComponent();
 
@@ -179,6 +181,7 @@ namespace PersonalHub.Client
             _goalStepSync = goalStepSync;
             _linkSync = linkSync;
             _history = history;
+            _artifactImages = artifactImages;
 
             BuildFilterChips();
             RangeBtn.Text = $"范围：{_range.Label}";
@@ -1192,21 +1195,28 @@ namespace PersonalHub.Client
         /// </summary>
         private async Task OpenArtifactAsync(LocalIdea idea)
         {
-            if (string.IsNullOrEmpty(idea.ArtifactUri)) return;
+            if (!ArtifactHelper.HasAny(idea)) return;
 
+            if (idea.ArtifactKind == ArtifactHelper.Image)
+            {
+                var img = await _artifactImages.GetAsync(idea.Id);
+                if (img is null || img.Jpeg.Length == 0)
+                {
+                    StatusLabel.Text = "图片还没同步到这台设备。";
+                    return;
+                }
+                await Controls.ArtifactViewPage.ShowAsync(img.Jpeg, ArtifactHelper.DisplayText(idea));
+                return;
+            }
+
+            string uri = ArtifactHelper.DisplayText(idea);
             bool opened = false;
-            try
-            {
-                opened = await Launcher.TryOpenAsync(idea.ArtifactUri);
-            }
-            catch
-            {
-                // URI 格式坏 / 平台不认这个 scheme：按"没打开"处理，走复制兜底
-            }
+            try { opened = await Launcher.TryOpenAsync(uri); }
+            catch { /* URI 格式坏：按没打开处理，走复制兜底 */ }
 
             if (!opened)
             {
-                await Clipboard.SetTextAsync(idea.ArtifactUri);
+                await Clipboard.SetTextAsync(uri);
                 StatusLabel.Text = "没能直接打开，链接已复制 —— 粘到浏览器或 Obsidian 里。";
             }
         }
@@ -1263,31 +1273,45 @@ namespace PersonalHub.Client
         /// </summary>
         private async Task EditArtifactAsync(LocalIdea idea)
         {
-            string? uri = await DisplayPromptAsync(
-                "成果链接",
-                "贴 obsidian:// 链接或文件路径。清空保存 = 移除链接。",
-                "保存", "取消",
-                placeholder: "obsidian://open?vault=…",
-                maxLength: 500,
-                keyboard: Keyboard.Url,
-                initialValue: idea.ArtifactUri);
+            // 成果是"落实"的附属信息：没落实就不会出现入口，这里再挡一道防其它路径绕过
+            if (!idea.Done)
+            {
+                StatusLabel.Text = "先标「已落实」再留成果。";
+                return;
+            }
 
-            if (uri is null) return;   // 取消不动
-
-            uri = uri.Trim();
-            if (uri == idea.ArtifactUri) return;   // 没改不动
+            var draft = await Controls.ArtifactPage.ShowAsync(idea, _artifactImages);
+            if (draft is null) return;   // 取消不动
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-            idea.ArtifactUri = uri;
+            idea.ArtifactKind = draft.Kind;
+            idea.ArtifactText = draft.Text;
+            // 文字类双写老字段，兼容旧版本客户端 / 管理端；图片语音类不写假链接
+            idea.ArtifactUri = draft.Kind == ArtifactHelper.Text ? draft.Text : string.Empty;
             idea.UpdatedAt = now;
             idea.Synced = false;
-            await _ideas.UpdateAsync(idea);
 
+            if (draft.Kind == ArtifactHelper.Image && draft.ImageBytes.Length > 0)
+            {
+                await _artifactImages.SaveAsync(new ArtifactImage
+                {
+                    IdeaId = idea.Id,
+                    Jpeg = draft.ImageBytes,
+                    Width = draft.Width,
+                    Height = draft.Height,
+                    UpdatedAt = now,
+                });
+            }
+            else if (draft.Cleared || draft.Kind != ArtifactHelper.Image)
+            {
+                await _artifactImages.DeleteAsync(idea.Id);
+            }
+
+            await _ideas.UpdateAsync(idea);
             await LoadAsync();
-            StatusLabel.Text = uri.Length == 0
-                ? "已移除成果链接。"
-                : "已保存。已落实的卡片上会出现「📄 成果」。";
+            StatusLabel.Text = draft.Cleared
+                ? "已移除成果。"
+                : "成果已保存，联网后随想法一起同步。";
 
             _ = _ideaSync.SyncAsync();
         }
@@ -1695,17 +1719,21 @@ namespace PersonalHub.Client
                         IdeaActionKind.ToggleDone,
                         idea));
 
-                    actions.Add(new Controls.IdeaActionSheet.Item(
-                        string.IsNullOrEmpty(idea.ArtifactUri) ? "留成果链接" : "改成果链接",
-                        IdeaActionKind.EditArtifact,
-                        idea));
-
-                    if (idea.Done && !string.IsNullOrEmpty(idea.ArtifactUri))
+                    // 成果只在落实之后才算数：未完成的小项不给留成果入口（跟卡片 MetaText 同口径）
+                    if (idea.Done)
                     {
-                        actions.Add(new Controls.IdeaActionSheet.Item("📄 查看成果",
-                            IdeaActionKind.ViewArtifact, 
-                            idea,
-                            bg: "#E8F1EA", fg: "#2F6B3C"));
+                        actions.Add(new Controls.IdeaActionSheet.Item(
+                            ArtifactHelper.HasAny(idea) ? "改成果" : "留成果",
+                            IdeaActionKind.EditArtifact,
+                            idea));
+
+                        if (ArtifactHelper.HasAny(idea))
+                        {
+                            actions.Add(new Controls.IdeaActionSheet.Item("📄 查看成果",
+                                IdeaActionKind.ViewArtifact,
+                                idea,
+                                bg: "#E8F1EA", fg: "#2F6B3C"));
+                        }
                     }
                 }
                 else if (!idea.IsBelief)

@@ -76,6 +76,9 @@ namespace PersonalHub.Client
             // R6：想法（原材料仓库，与"行动"无关）
             builder.Services.AddSingleton(new LocalRecordStore<LocalIdea>(dbPath));
 
+            // R39：成果图片单独一张表（不拖累想法库列表查询），跟想法一起同步。
+            builder.Services.AddSingleton(new ArtifactImageStore(dbPath));
+
             // R32：日历/待办（纯本地表 todo_rules / todo_checkins，不走同步四件套）。
             // 待办本体是想法；重复规则/奖励/打卡只留在本地，换机恢复没有意义。
             builder.Services.AddSingleton(new LocalRecordStore<LocalTodoRule>(dbPath));

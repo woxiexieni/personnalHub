@@ -10,27 +10,23 @@
         只读信息在上，动作在下。信息全部来自 TodoCard（服务层算好的进度/逾期/打卡明细），
         页面自己不算数、不猜数据。
     -->
-    <Grid RowDefinitions="Auto,*,Auto" RowSpacing="0" Padding="0">
-
-        <!-- 头部 -->
-        <Grid Grid.Row="0" ColumnDefinitions="Auto,*,Auto" Padding="16,12,16,8" HeightRequest="56">
-            <Button x:Name="BackBtn" Grid.Column="0" Text="‹" FontSize="28" WidthRequest="34"
-                    HeightRequest="34" Padding="0" BackgroundColor="Transparent" TextColor="#2C2C2A"
-                    Clicked="OnBack"/>
-            <Label Grid.Column="1" Text="待办详情" FontSize="18" FontAttributes="Bold"
-                   TextColor="#1A1A1A" HorizontalTextAlignment="Center" VerticalOptions="Center"/>
-        </Grid>
+    <!-- 标题和返回用 Shell 导航栏自带的那一套（ContentPage Title="待办详情"）。
+         之前这里又自己画了一个「‹ 待办详情」头部，和导航栏叠成两个标题（用户 2026-12-17 报"元素重复"）。
+         页面内不再画头部，Body 上移到第 0 行。 -->
+    <Grid RowDefinitions="*,Auto" RowSpacing="0" Padding="0">
 
         <!-- 详情内容 -->
-        <ScrollView Grid.Row="1" VerticalScrollBarVisibility="Never">
+        <ScrollView Grid.Row="0" VerticalScrollBarVisibility="Never">
             <VerticalStackLayout x:Name="Body" Spacing="14" Padding="18,8,18,20"/>
         </ScrollView>
 
-        <!-- 底部动作条 -->
-        <VerticalStackLayout Grid.Row="2" Spacing="8" Padding="16,10" BackgroundColor="#FFFFFF">
+        <!-- 底部动作条：逾期时这里是 5 步法（金句 + ①~⑤），其他状态是两枚并排按钮 -->
+        <VerticalStackLayout Grid.Row="1" Spacing="8" Padding="16,10" BackgroundColor="#FFFFFF">
             <Label x:Name="StatusLabel" Text="" FontSize="11" TextColor="#9A9992"
                    HorizontalTextAlignment="Center" LineBreakMode="WordWrap"/>
-            <Grid x:Name="ActionBar" ColumnDefinitions="*,*" ColumnSpacing="10"/>
+            <ScrollView VerticalScrollBarVisibility="Never" MaximumHeightRequest="300">
+                <VerticalStackLayout x:Name="ActionBar" Spacing="8"/>
+            </ScrollView>
         </VerticalStackLayout>
     </Grid>
 

@@ -1,4 +1,5 @@
 using Microsoft.Maui.Controls.Shapes;
+using PersonalHub.Client.Controls;
 using PersonalHub.Client.Services;
 
 namespace PersonalHub.Client
@@ -88,6 +89,21 @@ namespace PersonalHub.Client
                 Margin = new Thickness(0, 6, 0, 0),
             };
             headStack.Children.Add(statusChip);
+            // 缩小版：正文上方标出"已缩小到"，原文立即跟在下面，两个都看得见、谁也没被覆盖。
+            if (card.HasShrunk)
+            {
+                headStack.Children.Add(new Label
+                {
+                    Text = "已缩小到：" + card.ShrunkText,
+                    FontSize = 15, FontAttributes = FontAttributes.Bold, TextColor = GoalRed,
+                    LineBreakMode = LineBreakMode.WordWrap, Margin = new Thickness(0, 8, 0, 0),
+                });
+                headStack.Children.Add(new Label
+                {
+                    Text = "原文：" + card.Text,
+                    FontSize = 12, TextColor = Muted, LineBreakMode = LineBreakMode.WordWrap,
+                });
+            }
             Body.Children.Add(headCard);
 
             // 明细表：一行一项
@@ -134,33 +150,66 @@ namespace PersonalHub.Client
 
         private void BuildActions(TodoCard card)
         {
-            // 主操作：完成 / 打卡（重复待办打卡记今天）
+            // 逾期：完整 5 步法（用户原创，昨天想法里冻结的定义）。
+            // 态度金句在前，①~⑤ 五个动作各自一行，点了直接执行，不再藏进 ⋯ 菜单。
+            if (card.OverdueDays > 0 && !card.Achieved)
+            {
+                ActionBar.Children.Add(new Label
+                {
+                    Text = "逾期了 · 对事实诚实，对自己温和，对下一步严格。",
+                    FontSize = 12, TextColor = Muted, LineBreakMode = LineBreakMode.WordWrap,
+                    Margin = new Thickness(2, 0, 2, 2),
+                });
+                AddFiveStep("① 立刻做（5~15 分钟能完）", LinkBlue, true, async () => await OnPrimaryAsync(card));
+                AddFiveStep("② 缩小到 60 分最小版", Ink, false, async () => await OnShrinkAsync(card));
+                AddFiveStep("③ 拆出今天可执行的一小步", Ink, false, async () => await OnSplitAsync(card));
+                AddFiveStep("④ 改期（选新时间）", Ink, false, async () => await OnRescheduleAsync(card));
+                AddFiveStep("⑤ 放弃（这事已不重要）", GoalRed, false, async () => await OnGiveUpAsync(card));
+                return;
+            }
+
+            // 其他状态：两枚并排按钮（达标→接续 / 普通→作废）
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)
+            }, ColumnSpacing = 10 };
+
             var primary = new Button
             {
-                Text = PrimaryActionText(card),
-                FontSize = 14,
-                HeightRequest = 44,
-                CornerRadius = 22,
+                Text = PrimaryActionText(card), FontSize = 14, HeightRequest = 44, CornerRadius = 22,
                 BackgroundColor = card.IsRepeat && card.CheckedOnDay ? DotGreen : LinkBlue,
                 TextColor = Colors.White,
             };
             primary.Clicked += async (_, _) => await OnPrimaryAsync(card);
-            Grid.SetColumn(primary, 0);
-            ActionBar.Children.Add(primary);
+            row.Children.Add(primary);
 
-            // 次操作：达标→接续 / 逾期→改期 / 普通→作废（随状态变）
             var secondary = new Button
             {
-                Text = SecondaryActionText(card),
-                FontSize = 14,
-                HeightRequest = 44,
-                CornerRadius = 22,
-                BackgroundColor = Color.FromArgb("#F1EFE8"),
-                TextColor = Ink,
+                Text = SecondaryActionText(card), FontSize = 14, HeightRequest = 44, CornerRadius = 22,
+                BackgroundColor = Color.FromArgb("#F1EFE8"), TextColor = Ink,
             };
             secondary.Clicked += async (_, _) => await OnSecondaryAsync(card);
             Grid.SetColumn(secondary, 1);
-            ActionBar.Children.Add(secondary);
+            row.Children.Add(secondary);
+            ActionBar.Children.Add(row);
+        }
+
+        /// <summary>五步法的一行按钮：主色实心 / 其余浅底，统一高度。</summary>
+        private void AddFiveStep(string text, Color color, bool filled, Func<Task> action)
+        {
+            var btn = new Button
+            {
+                Text = text, FontSize = 14, HeightRequest = 42, CornerRadius = 12,
+                HorizontalOptions = LayoutOptions.Fill,
+                BackgroundColor = filled ? color : Color.FromArgb("#F1EFE8"),
+                TextColor = filled ? Colors.White : color,
+            };
+            btn.Clicked += async (_, _) =>
+            {
+                try { await action(); }
+                catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
+            };
+            ActionBar.Children.Add(btn);
         }
 
         // ============================================================
@@ -196,11 +245,6 @@ namespace PersonalHub.Client
                     await _todos.ContinueRoundAsync(card.Idea.Id);
                     StatusLabel.Text = "已开启新一轮，进度归零。";
                 }
-                else if (card.OverdueDays > 0)
-                {
-                    await _todos.RescheduleAsync(card.Idea.Id, TodoDays.Today());
-                    StatusLabel.Text = "已改期到今天。";
-                }
                 else
                 {
                     await _todos.RetireAsVoidAsync(card.Idea.Id);
@@ -209,6 +253,117 @@ namespace PersonalHub.Client
                 await ReloadAsync();
             }
             catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
+        }
+
+        // ---- 逾期 5 步法 ②~⑤ ----
+
+        /// <summary>②缩小：填一个 60 分最小版，原文不覆盖，卡片改显示最小版。</summary>
+        private async Task OnShrinkAsync(TodoCard card)
+        {
+            string? min = await TextEditorPage.ShowAsync(
+                "缩小到 60 分最小版",
+                card.HasShrunk ? card.ShrunkText : string.Empty,
+                "原文：" + card.Text + "\n\n做不完整体，最小做到哪一步就算数？",
+                compact: true);
+            if (string.IsNullOrWhiteSpace(min)) return;
+            await _todos.ShrinkAsync(card.Idea.Id, min);
+            StatusLabel.Text = "已缩小为最小版，原文仍保留在详情里。";
+            await ReloadAsync();
+        }
+
+        /// <summary>③拆分：把"今天能做的第一小步"落成一条新的独立待办（落今天）。</summary>
+        private async Task OnSplitAsync(TodoCard card)
+        {
+            string? step = await TextEditorPage.ShowAsync(
+                "拆出今天的一小步",
+                null,
+                "今天做哪一小步就算往前走了？（会生成一条新待办，落在今天）",
+                compact: true);
+            if (string.IsNullOrWhiteSpace(step)) return;
+            await _todos.SplitOffStepAsync(card.Idea.Id, step);
+            StatusLabel.Text = "已生成一小步待办，落在今天。原待办仍在，稍后自己处理。";
+            await ReloadAsync();
+        }
+
+        /// <summary>④改期：明确选新时间，不无条件滚明天。</summary>
+        private async Task OnRescheduleAsync(TodoCard card)
+        {
+            string today = TodoDays.Today();
+            string tomorrow = TodoDays.AddDays(today, 1);
+            string nextWeek = TodoDays.AddDays(today, 7);
+            string? choice = await DisplayActionSheet(
+                $"改期 · {card.Text}", "取消", null,
+                "今天", "明天", "下周同一天", "自己选日期");
+            if (choice is null || choice == "取消") return;
+
+            if (choice == "今天" || choice == "明天" || choice == "下周同一天")
+            {
+                string day = choice == "今天" ? today : choice == "明天" ? tomorrow : nextWeek;
+                await _todos.RescheduleAsync(card.Idea.Id, day);
+                StatusLabel.Text = $"已改期到 {TodoDays.ToLabel(day)}。";
+                await ReloadAsync();
+                return;
+            }
+
+            // 自己选日期：在动作区就地展开 DatePicker，确认才落库，取消不动数据。
+            ShowDatePicker(card, today);
+        }
+
+        /// <summary>在动作区就地展开一个日期选择行（不弹层、不用手打格式）。</summary>
+        private void ShowDatePicker(TodoCard card, string today)
+        {
+            ActionBar.Children.Clear();
+            ActionBar.Children.Add(new Label
+            {
+                Text = "选一个新日期（逾期项改到这里，不自动滚明天）",
+                FontSize = 12, TextColor = Muted, LineBreakMode = LineBreakMode.WordWrap,
+            });
+            var picker = new DatePicker
+            {
+                Format = "yyyy-MM-dd", FontSize = 15,
+                Date = TodoDays.Parse(today).DateTime,
+                HorizontalOptions = LayoutOptions.Fill,
+            };
+            ActionBar.Children.Add(picker);
+
+            var row = new Grid { ColumnDefinitions = new ColumnDefinitionCollection
+            {
+                new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Star)
+            }, ColumnSpacing = 10 };
+            var confirm = new Button
+            {
+                Text = "确认改到这天", FontSize = 14, HeightRequest = 42, CornerRadius = 12,
+                BackgroundColor = LinkBlue, TextColor = Colors.White,
+            };
+            confirm.Clicked += async (_, _) =>
+            {
+                try
+                {
+                    string day = picker.Date.ToString(TodoDays.Fmt);
+                    await _todos.RescheduleAsync(card.Idea.Id, day);
+                    StatusLabel.Text = $"已改期到 {TodoDays.ToLabel(day)}。";
+                    await ReloadAsync();
+                }
+                catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
+            };
+            row.Children.Add(confirm);
+            var cancel = new Button
+            {
+                Text = "取消", FontSize = 14, HeightRequest = 42, CornerRadius = 12,
+                BackgroundColor = Color.FromArgb("#F1EFE8"), TextColor = Ink,
+            };
+            cancel.Clicked += (_, _) => Render(card);   // 重新渲染动作区，放弃这次改期
+            Grid.SetColumn(cancel, 1);
+            row.Children.Add(cancel);
+            ActionBar.Children.Add(row);
+        }
+
+        /// <summary>⑤放弃：收口 + 作废想法（留痕），四象限也不再显示。</summary>
+        private async Task OnGiveUpAsync(TodoCard card)
+        {
+            await _todos.RetireAsVoidAsync(card.Idea.Id);
+            StatusLabel.Text = "已放弃（留在库里，标为作废）。";
+            await ReloadAsync();
         }
 
         private async Task ReloadAsync()

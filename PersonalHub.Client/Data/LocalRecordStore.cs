@@ -57,6 +57,10 @@ namespace PersonalHub.Client.Data
             // R9：想法「落实成果」链接。老行补空串，避免 NULL 穿到字符串字段。
             ("ideas",         "ArtifactUri", "TEXT NOT NULL DEFAULT ''"),
 
+            // R39：成果类型 + 说明/链接文字。老行补 0 / 空串：老链接靠 ArtifactUri 继续显示。
+            ("ideas",         "ArtifactKind", "INTEGER NOT NULL DEFAULT 0"),
+            ("ideas",         "ArtifactText", "TEXT NOT NULL DEFAULT ''"),
+
             // R11：计划行动二次分类 + 四象限。
             // Important 的默认值是 **1** 而不是 0：ALTER TABLE ADD COLUMN 带 DEFAULT
             // 会给所有老行一次性填上这个值，等于"默认落 Ⅱ（重要不紧急）"。
@@ -95,6 +99,9 @@ namespace PersonalHub.Client.Data
 
             // R32.1：打卡达标后的"领奖"轮次。老规则补 0（= 从没领过，达标时会重新出现领奖按钮）。
             ("todo_rules", "RewardClaimedRound", "INTEGER NOT NULL DEFAULT 0"),
+
+            // R36：逾期 5 步法②「缩小」的 60 分最小版正文。老规则补空串（= 没缩过，显示原文）。
+            ("todo_rules", "ShrunkText", "TEXT NOT NULL DEFAULT ''"),
         };
 
         /// <summary>
@@ -113,12 +120,17 @@ namespace PersonalHub.Client.Data
 
         public LocalRecordStore(string dbPath)
         {
-            string key = Path.GetFullPath(dbPath);
+            _db = Shared(dbPath);
+        }
 
-            _db = SharedConnections.GetOrAdd(key, p => new SQLiteAsyncConnection(
+        /// <summary>
+        /// 同一个库文件共用一条连接。成果图片表等非 LocalRecordStore&lt;T&gt; 的附属表也走这里，
+        /// 避免再开一条 SQLiteAsyncConnection（冷启动多连接是历史上的"进页面等七八秒"元凶）。
+        /// </summary>
+        public static SQLiteAsyncConnection Shared(string dbPath) =>
+            SharedConnections.GetOrAdd(Path.GetFullPath(dbPath), p => new SQLiteAsyncConnection(
                 p,
                 SQLiteOpenFlags.ReadWrite | SQLiteOpenFlags.Create | SQLiteOpenFlags.SharedCache));
-        }
 
         /// <summary>本 store 对应的表名（raw SQL 用）。</summary>
         public string TableName =>
@@ -212,6 +224,15 @@ namespace PersonalHub.Client.Data
         public async Task<int> DeleteAsync(string id)
         {
             await EnsureReadyAsync().ConfigureAwait(false);
+
+            // 成果图单开一张表，想法物理删除时要顺手清掉 —— 不然永远没人读得到这张图，
+            // 变成只占空间的孤儿行。表可能还没被创建过（从没留过图），失败静默忽略即可。
+            if (typeof(T) == typeof(LocalIdea))
+            {
+                try { await _db.ExecuteAsync("DELETE FROM artifact_images WHERE idea_id = ?", id).ConfigureAwait(false); }
+                catch { }
+            }
+
             return await _db.DeleteAsync<T>(id).ConfigureAwait(false);
         }
 

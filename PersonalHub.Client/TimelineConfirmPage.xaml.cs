@@ -338,6 +338,33 @@ namespace PersonalHub.Client
             divider.SetAppThemeColor(BoxView.ColorProperty, Color.FromArgb("#EFEDE5"), Color.FromArgb("#34342F"));
 
             var rootStack = new VerticalStackLayout { Spacing = 0 };
+
+            // 拖拽手柄（用户 2026-12-17 报"长按合并用不了"的修复）：
+            // DragGestureRecognizer 必须挂在**没有其它手势**的独立 View 上。之前挂在整卡 Border 上，
+            // 但信息区 info 有 Tap(看详情)、tab 有 Tap、成员行有 Pan —— Android 触摸先被这些子手势截获，
+            // 父 Border 的长按 drag 永远收不到。手柄只挂 drag，一按就触发，稳。
+            // 合并卡不能再拖（集合内不能再合并），所以不显示手柄，但仍可做放置目标。
+            if (!merged)
+            {
+                var handle = new Label
+                {
+                    Text = "⠿  长按拖动 · 合并到另一段",
+                    FontSize = 10,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    Padding = new Thickness(0, 5, 0, 3),
+                };
+                handle.SetAppThemeColor(Label.TextColorProperty,
+                    Color.FromArgb("#9A9890"), Color.FromArgb("#6E6C66"));
+                var drag = new DragGestureRecognizer();
+                drag.DragStarting += (_, e) =>
+                {
+                    try { e.Data.Properties["segId"] = seg.Id; }
+                    catch { /* 个别平台不支持 Properties，拖不起来也不影响其它操作 */ }
+                };
+                handle.GestureRecognizers.Add(drag);
+                rootStack.Children.Add(handle);
+            }
+
             rootStack.Children.Add(mainGrid);
             rootStack.Children.Add(divider);
             rootStack.Children.Add(tabs);
@@ -352,8 +379,8 @@ namespace PersonalHub.Client
             card.SetAppThemeColor(Border.StrokeProperty,
                 Color.FromArgb("#E3E0D8"), Color.FromArgb("#3A3A36"));
 
-            // 合并卡不再整卡可拖（集合内不能再合并）；独立卡仍可拖去别的卡上合并
-            AttachMergeGestures(card, seg, canDrag: !merged);
+            // 放置目标仍挂整卡（含合并卡）：拖到卡片任意位置都能并入。
+            AttachMergeDrop(card, seg);
             return card;
         }
 
@@ -423,20 +450,12 @@ namespace PersonalHub.Client
         // 拖拽合并（照 QuadrantPage 的 DragGestureRecognizer/DropGestureRecognizer 模子）
         // ============================================================
 
-        /// <summary>待确认卡既是拖拽源（Android 长按天然触发）也是放置目标（拖到谁上并入谁）。合并卡只做放置目标。</summary>
-        private void AttachMergeGestures(Border card, LocalPendingSegment seg, bool canDrag)
+        /// <summary>
+        /// 放置目标：拖到谁上就并入谁。拖拽源已移到各卡专属的手柄上（见 BuildPendingCard），
+        /// 这里只负责接 Drop —— 避免和卡片里 info/tab/成员行上的 Tap/Pan 手势抢触摸。
+        /// </summary>
+        private void AttachMergeDrop(Border card, LocalPendingSegment seg)
         {
-            if (canDrag)
-            {
-                var drag = new DragGestureRecognizer();
-                drag.DragStarting += (_, e) =>
-                {
-                    try { e.Data.Properties["segId"] = seg.Id; }
-                    catch { /* 个别平台不支持 Properties，拖不起来就拖不起来，不影响点 */ }
-                };
-                card.GestureRecognizers.Add(drag);
-            }
-
             var drop = new DropGestureRecognizer { AllowDrop = true };
             drop.DragOver += (_, e) =>
             {

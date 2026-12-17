@@ -15,7 +15,17 @@
 }
 
 <div class="card">
-    <form method="get" action="/records">
+    <div class="card-head">
+        <h2>快捷区间</h2>
+        <span class="hint">点一下填好日期，再点「筛选」；也可直接改下面的日期</span>
+    </div>
+    <div class="filters">
+        @foreach (var q in Model.QuickRanges)
+        {
+            <a class="btn sm" href="/records?from=@q.From&to=@q.To">@q.Label</a>
+        }
+    </div>
+    <form method="get" action="/records" style="margin-top:14px">
         <div class="filters">
             <div class="field">
                 <label>从</label>
@@ -61,6 +71,45 @@
             <a class="btn" href="/records/edit">补录</a>
         </div>
     </form>
+</div>
+
+<div class="card">
+    <div class="card-head">
+        <h2>区间汇总 · @Model.RangeLabel</h2>
+        <span class="hint">只看这段时间，与下方筛选无关 · 已排除软删记录</span>
+    </div>
+    <div class="kpis">
+        <div class="kpi">
+            <div class="label">支出</div>
+            <div class="num expense">@Fmt.Yuan(Model.Summary.ExpenseCents)</div>
+            <div class="sub">@Model.Summary.ExpenseCount 笔 · 日均 @Fmt.Yuan(Model.Summary.DailyAvgCents)</div>
+        </div>
+        <div class="kpi">
+            <div class="label">收入</div>
+            <div class="num income">@Fmt.Yuan(Model.Summary.IncomeCents)</div>
+            <div class="sub">区间累计</div>
+        </div>
+        <div class="kpi">
+            <div class="label">结余</div>
+            <div class="num balance">@Fmt.Yuan(Model.Summary.IncomeCents - Model.Summary.ExpenseCents)</div>
+            <div class="sub">收入 − 支出</div>
+        </div>
+    </div>
+
+    @if (Model.Summary.Categories.Count > 0)
+    {
+        <div class="rows" style="margin-top:14px">
+            @foreach (var c in Model.Summary.Categories)
+            {
+                <div class="row">
+                    <div class="name" title="@c.Name">@c.Name</div>
+                    <div class="bar"><i style="width:@(Fmt.Pct(c.Cents / (double)Math.Max(1, Model.Summary.ExpenseCents)))%"></i></div>
+                    <div class="amt">@Fmt.Yuan(c.Cents)</div>
+                    <div class="ratio">@Fmt.Pct(c.Cents / (double)Math.Max(1, Model.Summary.ExpenseCents))%</div>
+                </div>
+            }
+        </div>
+    }
 </div>
 
 <div class="card">

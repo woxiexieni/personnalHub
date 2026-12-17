@@ -46,6 +46,7 @@ namespace PersonalHub.Client
         private static readonly Color DoneInk = Color.FromArgb("#5F5E5A");
 
         private readonly LocalRecordStore<LocalIdea> _ideas;
+        private readonly ArtifactImageStore _artifactImages;
         private readonly RecordSyncService<LocalIdea> _ideaSync;
         private readonly LocalRecordStore<LocalGoal> _goals;
         private readonly RecordSyncService<LocalGoal> _goalSync;
@@ -116,7 +117,8 @@ namespace PersonalHub.Client
             LocalRecordStore<LocalGoalStep> goalSteps,
             RecordSyncService<LocalGoalStep> goalStepSync,
             AiAssistService ai,
-            TodoService todos)
+            TodoService todos,
+            ArtifactImageStore artifactImages)
         {
             InitializeComponent();
 
@@ -128,6 +130,7 @@ namespace PersonalHub.Client
             _goalStepSync = goalStepSync;
             _ai = ai;
             _todos = todos;
+            _artifactImages = artifactImages;
 
             // 拖放的目标必须常驻挂一次：每格知道自己代表"急/重"的哪种组合，
             // 卡片拖进来就按它改这两个布尔值。重渲染不会重建格子的手势。
@@ -306,7 +309,7 @@ namespace PersonalHub.Client
         private View BuildCard(LocalIdea idea)
         {
             bool done = idea.Done;
-            bool hasArtifact = !string.IsNullOrEmpty(idea.ArtifactUri);
+            bool hasArtifact = ArtifactHelper.HasAny(idea);
 
             var circle = new Button
             {
@@ -415,7 +418,7 @@ namespace PersonalHub.Client
             // 成果只在落实之后才算成果（和想法库一个口径）：
             // 没落实就贴了链接的，不该在格子里冒充"已完成"。
             if (idea.Done)
-                return string.IsNullOrEmpty(idea.ArtifactUri)
+                return !ArtifactHelper.HasAny(idea)
                     ? "已落实 · " + day
                     : "已落实 · " + day + " · 有成果";
 
@@ -439,29 +442,32 @@ namespace PersonalHub.Client
                 Margin = new Thickness(0, 6, 0, 0),
             };
 
-            bool hasArtifact = !string.IsNullOrEmpty(idea.ArtifactUri);
-
-            if (hasArtifact)
+            // 没落实就不给留成果 —— 之前未完成小项也冒出这个入口，是本轮要修的 bug
+            if (idea.Done)
             {
-                var open = new Label { Text = "打开", FontSize = 10, TextColor = LinkBlue };
-                var openTap = new TapGestureRecognizer();
-                openTap.Tapped += async (_, _) => await OpenArtifactAsync(idea);
-                open.GestureRecognizers.Add(openTap);
-                bar.Children.Add(open);
+                bool hasArtifact = ArtifactHelper.HasAny(idea);
+                if (hasArtifact)
+                {
+                    var open = new Label { Text = "看", FontSize = 10, TextColor = LinkBlue };
+                    var openTap = new TapGestureRecognizer();
+                    openTap.Tapped += async (_, _) => await OpenArtifactAsync(idea);
+                    open.GestureRecognizers.Add(openTap);
+                    bar.Children.Add(open);
 
-                var edit = new Label { Text = "改", FontSize = 10, TextColor = Muted };
-                var editTap = new TapGestureRecognizer();
-                editTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
-                edit.GestureRecognizers.Add(editTap);
-                bar.Children.Add(edit);
-            }
-            else
-            {
-                var add = new Label { Text = "留成果", FontSize = 10, TextColor = LinkBlue };
-                var addTap = new TapGestureRecognizer();
-                addTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
-                add.GestureRecognizers.Add(addTap);
-                bar.Children.Add(add);
+                    var edit = new Label { Text = "改", FontSize = 10, TextColor = Muted };
+                    var editTap = new TapGestureRecognizer();
+                    editTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
+                    edit.GestureRecognizers.Add(editTap);
+                    bar.Children.Add(edit);
+                }
+                else
+                {
+                    var add = new Label { Text = "留成果", FontSize = 10, TextColor = LinkBlue };
+                    var addTap = new TapGestureRecognizer();
+                    addTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
+                    add.GestureRecognizers.Add(addTap);
+                    bar.Children.Add(add);
+                }
             }
 
             // 「转小项」：能干的想法挂到某个目标下当小项（R18）。
@@ -638,52 +644,70 @@ namespace PersonalHub.Client
         /// </summary>
         private async Task OpenArtifactAsync(LocalIdea idea)
         {
-            if (string.IsNullOrEmpty(idea.ArtifactUri)) return;
+            if (!ArtifactHelper.HasAny(idea)) return;
 
+            if (idea.ArtifactKind == ArtifactHelper.Image)
+            {
+                var img = await _artifactImages.GetAsync(idea.Id);
+                if (img is null || img.Jpeg.Length == 0)
+                {
+                    ShowStatus("图片还没同步到这台设备。");
+                    return;
+                }
+                await Controls.ArtifactViewPage.ShowAsync(img.Jpeg, ArtifactHelper.DisplayText(idea));
+                return;
+            }
+
+            string uri = ArtifactHelper.DisplayText(idea);
             bool opened = false;
-            try
-            {
-                opened = await Launcher.TryOpenAsync(idea.ArtifactUri);
-            }
-            catch
-            {
-                // URI 格式坏 / 平台不认这个 scheme：按"没打开"处理，走复制兜底
-            }
+            try { opened = await Launcher.TryOpenAsync(uri); }
+            catch { /* 走复制兜底 */ }
 
             if (!opened)
             {
-                await Clipboard.SetTextAsync(idea.ArtifactUri);
-                ShowStatus("没能直接打开，链接已复制 —— 粘到浏览器或 Obsidian 里。");
+                await Clipboard.SetTextAsync(uri);
+                ShowStatus("没能直接打开，链接已复制。");
             }
         }
 
         private async Task EditArtifactAsync(LocalIdea idea)
         {
-            string? uri = await DisplayPromptAsync(
-                "成果链接",
-                "贴 obsidian:// 链接或文件路径。清空保存 = 移除链接。",
-                "保存", "取消",
-                placeholder: "obsidian://open?vault=…",
-                maxLength: 500,
-                keyboard: Keyboard.Url,
-                initialValue: idea.ArtifactUri);
+            if (!idea.Done)
+            {
+                ShowStatus("先标「已落实」再留成果。");
+                return;
+            }
 
-            if (uri is null) return;
-
-            uri = uri.Trim();
-            if (uri == idea.ArtifactUri) return;
+            var draft = await Controls.ArtifactPage.ShowAsync(idea, _artifactImages);
+            if (draft is null) return;
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-            idea.ArtifactUri = uri;
+            idea.ArtifactKind = draft.Kind;
+            idea.ArtifactText = draft.Text;
+            idea.ArtifactUri = draft.Kind == ArtifactHelper.Text ? draft.Text : string.Empty;
             idea.UpdatedAt = now;
             idea.TouchedAt = now;
             idea.Synced = false;
 
+            if (draft.Kind == ArtifactHelper.Image && draft.ImageBytes.Length > 0)
+            {
+                await _artifactImages.SaveAsync(new ArtifactImage
+                {
+                    IdeaId = idea.Id,
+                    Jpeg = draft.ImageBytes,
+                    Width = draft.Width,
+                    Height = draft.Height,
+                    UpdatedAt = now,
+                });
+            }
+            else if (draft.Cleared || draft.Kind != ArtifactHelper.Image)
+            {
+                await _artifactImages.DeleteAsync(idea.Id);
+            }
+
             await _ideas.UpdateAsync(idea);
             await LoadAsync();
-
-            ShowStatus(uri.Length == 0 ? "已移除成果链接。" : "已保存成果链接。");
+            ShowStatus(draft.Cleared ? "已移除成果。" : "成果已保存，联网后随想法同步。");
             _ = _ideaSync.SyncAsync();
         }
 
@@ -901,14 +925,14 @@ namespace PersonalHub.Client
                     actions.Children.Add(canDo);
                 }
             }
-            else if (!string.IsNullOrEmpty(idea.ArtifactUri))
+            else if (idea.Done && ArtifactHelper.HasAny(idea))
             {
                 // 落实过又留了成果 —— 这里就是那个"导航到成果"的入口
                 var open = SmallButton("📄 成果", "#E8F1EA", "#2F6B3C");
                 open.Clicked += async (_, _) => await OpenArtifactAsync(idea);
                 actions.Children.Add(open);
             }
-            else
+            else if (idea.Done)
             {
                 var add = new Label
                 {

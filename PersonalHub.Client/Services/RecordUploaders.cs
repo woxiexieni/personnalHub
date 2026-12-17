@@ -306,8 +306,13 @@ namespace PersonalHub.Client.Services
         private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
 
         private readonly ServerConnection _conn;
+        private readonly ArtifactImageStore _images;
 
-        public IdeaUploader(ServerConnection conn) => _conn = conn;
+        public IdeaUploader(ServerConnection conn, ArtifactImageStore images)
+        {
+            _conn = conn;
+            _images = images;
+        }
 
         public string DisplayName => "想法";
 
@@ -316,6 +321,15 @@ namespace PersonalHub.Client.Services
             if (items.Count == 0) return UploadOutcome.Empty;
 
             await _conn.EnsureAsync().ConfigureAwait(false);
+
+            // 图片本体在附属表里，按条读出来塞进瞬态字段，ToProto 再映射成 bytes。
+            // 只读图片类想法 —— 文字类不碰那张表。
+            foreach (var idea in items)
+            {
+                if (idea.ArtifactKind != ArtifactHelper.Image) continue;
+                var img = await _images.GetAsync(idea.Id).ConfigureAwait(false);
+                idea.ArtifactImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+            }
 
             var request = new UploadIdeasRequest();
             request.Ideas.AddRange(items.Select(x => x.ToProto()));

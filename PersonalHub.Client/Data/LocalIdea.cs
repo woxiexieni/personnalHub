@@ -77,8 +77,37 @@ namespace PersonalHub.Client.Data
         /// 落实成果的链接（R9）：obsidian:// URI 或普通路径；空 = 没留。
         /// 跟 GoalId 同一个模子 —— 是"落实"这个动作的附属信息，一对一，不进关系边表。
         /// 软引用：不校验文件是否存在，跳转交给操作系统 / 对应 app。
+        ///
+        /// R39：兼容保留。老数据（只有这个字段有值）按「文字类成果」显示，
+        /// 录入界面新增的「说明/链接」写进 <see cref="ArtifactText"/>，打开时优先读 Text、回退读这个字段。
         /// </summary>
         public string ArtifactUri { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 成果类型：0 文字/链接（默认，含老 ArtifactUri）/ 1 图片 / 2 语音（占位，暂不实现）。
+        /// 三种方式互斥，只记一个 —— 一条成果不该同时是图和语音。
+        /// </summary>
+        public int ArtifactKind { get; set; }
+
+        /// <summary>
+        /// 成果的「文字」：文字类 = 链接/内容；图片类 = 图片下方说明；语音类 = 转写/说明。
+        /// 图片本体不在这里，存在 artifact_images 表（按需读，不拖累想法库列表查询）。
+        /// </summary>
+        public string ArtifactText { get; set; } = string.Empty;
+
+        /// <summary>
+        /// 同步用的瞬态字段：上传器从 artifact_images 表读出压缩 JPEG 塞进来，
+        /// 映射成 proto 的 bytes；下载端反过来写回本地图片表。不落 ideas 主表
+        /// （列表查询不该拖着 BLOB 跑），所以标 [Ignore]。
+        /// </summary>
+        [Ignore]
+        public byte[] ArtifactImageBytes { get; set; } = Array.Empty<byte>();
+
+        [Ignore]
+        public int ArtifactImageWidth { get; set; }
+
+        [Ignore]
+        public int ArtifactImageHeight { get; set; }
 
         /// <summary>
         /// 计划行动的二次分类，只对 <see cref="Kind"/> = 3 有意义：

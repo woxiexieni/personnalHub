@@ -116,6 +116,10 @@ namespace PersonalHub.Client.Services
         public string DayTime => Rule?.DayTime ?? string.Empty;
         public string Reward => Rule?.Reward ?? string.Empty;
 
+        /// <summary>5 步法②缩小后的最小版正文（空=没缩过）。原意仍留在 Idea.Text。</summary>
+        public string ShrunkText => Rule?.ShrunkText ?? string.Empty;
+        public bool HasShrunk => !string.IsNullOrEmpty(ShrunkText);
+
         /// <summary>达标且设了奖励、但本轮还没点「领奖」——卡片上才出现领奖按钮。</summary>
         public bool RewardClaimable => Achieved
             && !string.IsNullOrEmpty(Reward)
@@ -251,9 +255,11 @@ namespace PersonalHub.Client.Services
 
         /// <summary>
         /// 这条规则某天该不该铺卡。
-        /// 一次性待办的"延期持续显示"：从该做那天起到今天之间、只要还没落实就一直铺，
-        /// 这样过了截止日的待办不会从待办里消失（用户报的 bug：四象限里看得到、日历待办里找不到）。
-        /// 落实之后立刻退回"只在锚点日显示"，不铺到未来。
+        /// R36（用户 2026-12-17 拍板"逾期项只显示今天 / 不再骚扰"）：删掉了旧版
+        /// "一次性待办过了锚点就天天铺到今天"的逻辑 —— 那正是"一堆延期 N 天红卡"的根因。
+        /// 现在：一次性待办只在它自己的那一天铺一次；设了截止日用截止日，没设就用录入日(RoundStart)。
+        /// 逾期项从"今日待办"消失，改由"截止提醒"区集中呈现（走 5 步法），不再混进当天清单。
+        /// 没设截止日的，连"截止提醒"也不进（DueKeyOf 返回空），只在四象限/库里找得到。
         /// </summary>
         public static bool IsDueOn(LocalTodoRule rule, string dayKey, bool done = false)
         {
@@ -261,10 +267,7 @@ namespace PersonalHub.Client.Services
             if (rule.RepeatMode == 0)
             {
                 string anchor = rule.Deadline > 0 ? TodoDays.ToKey(rule.Deadline) : rule.RoundStart;
-                if (dayKey == anchor) return true;                       // 到期当天：无论落实与否都留痕
-                if (dayKey == TodoDays.Today() && !done &&
-                    string.CompareOrdinal(anchor, dayKey) < 0) return true; // 延期：今天继续铺，直到落实
-                return false;
+                return dayKey == anchor;   // 只在锚点当天铺一次，不再"延期铺到今天"
             }
             return TodoDays.InRange(dayKey, rule.RoundStart, WindowEnd(rule));
         }
@@ -353,6 +356,62 @@ namespace PersonalHub.Client.Services
             if (rule is null) return;
             rule.Retired = true;
             await SaveRuleAsync(rule).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 逾期 5 步法②「缩小」：存一个 60 分最小版正文，原 Idea.Text 不动。
+        /// 下次这张卡显示最小版（更低的执行门槛），点落实仍是同一条想法 —— 不另起一条、不丢原意。
+        /// </summary>
+        public async Task ShrinkAsync(string ideaId, string minimalText)
+        {
+            var rule = await GetRuleAsync(ideaId).ConfigureAwait(false);
+            if (rule is null)
+            {
+                var idea0 = await _ideas.FindAsync(ideaId).ConfigureAwait(false);
+                if (idea0 is null) return;
+                rule = DefaultRule(ideaId, idea0.CreatedAt);
+            }
+            rule.ShrunkText = minimalText.Trim();
+            await SaveRuleAsync(rule).ConfigureAwait(false);
+        }
+
+        /// <summary>
+        /// 逾期 5 步法③「拆分」：把"今天能做的第一小步"落成一条新的独立待办（一次性、落今天、进Ⅱ）。
+        /// 轻量版不建父子关系 —— 项目现无父子任务模型，硬加会动 idea_links 同步链路。
+        /// 原待办保留；小步做成后，用户自己回头处理原待办（缩小 / 落实 / 放弃）。
+        /// </summary>
+        public async Task<string> SplitOffStepAsync(string sourceIdeaId, string stepText)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            string id = Guid.NewGuid().ToString("N");
+            var step = new LocalIdea
+            {
+                Id = id,
+                Text = stepText.Trim(),
+                Kind = 3,
+                PlanKind = 0,
+                GoalId = string.Empty,
+                Done = false,
+                Urgent = false,
+                Important = true,     // 拆出来的小步先落Ⅱ，跟普通新待办一致
+                TouchedAt = now,
+                CreatedAt = now,
+                UpdatedAt = now,
+                Synced = false,
+            };
+            await _ideas.InsertAsync(step).ConfigureAwait(false);
+            await SaveRuleAsync(new LocalTodoRule
+            {
+                Id = id,
+                IdeaId = id,
+                RepeatMode = 0,
+                Round = 1,
+                RoundStart = TodoDays.Today(),   // 落今天，且没设 Deadline → 只在今天显示一次
+                CreatedAt = now,
+                UpdatedAt = now,
+            }).ConfigureAwait(false);
+            _ = sourceIdeaId;   // 轻量版不建父子关系，参数留着以便日后升级
+            return id;
         }
 
         /// <summary>
@@ -484,10 +543,9 @@ namespace PersonalHub.Client.Services
         {
             if (rule.RepeatMode == 0)
             {
+                // 只认用户显式设的截止日。录入日(RoundStart)/创建日不是截止日——
+                // 否则没设日期的待办会全被当成"逾期"塞进截止提醒区（用户 2026-12-17 报的堆积）。
                 if (rule.Deadline > 0) return TodoDays.ToKey(rule.Deadline);
-                if (!string.IsNullOrEmpty(rule.RoundStart)) return rule.RoundStart;
-                // 规则行不存在时 DefaultRule 会把 RoundStart 填成创建日，这里兜底保持一致
-                if (idea.CreatedAt > 0) return TodoDays.ToKey(idea.CreatedAt);
                 return string.Empty;
             }
             return WindowEnd(rule);
@@ -604,12 +662,17 @@ namespace PersonalHub.Client.Services
             string dueLabel = string.Empty;
             if (rule.RepeatMode == 0)
             {
-                string anchor = rule.Deadline > 0 ? TodoDays.ToKey(rule.Deadline) : rule.RoundStart;
-                dueLabel = TodoDays.Parse(anchor).ToString("MM-dd");
-                if (!idea.Done && string.CompareOrdinal(anchor, dayKey) < 0)
+                // 没设截止日（Deadline=0）的，一律不算逾期、不显示"延期 N 天·原定"——
+                // 录入日(RoundStart)只是"那天铺一次卡"的锚点，不是用户给的承诺，不该拿来计逾期。
+                if (rule.Deadline > 0)
                 {
-                    overdue = true;
-                    overdueDays = TodoDays.Diff(anchor, dayKey);
+                    string anchor = TodoDays.ToKey(rule.Deadline);
+                    dueLabel = TodoDays.Parse(anchor).ToString("MM-dd");
+                    if (!idea.Done && string.CompareOrdinal(anchor, dayKey) < 0)
+                    {
+                        overdue = true;
+                        overdueDays = TodoDays.Diff(anchor, dayKey);
+                    }
                 }
             }
             else

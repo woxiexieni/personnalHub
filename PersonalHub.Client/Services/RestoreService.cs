@@ -48,6 +48,7 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalIdea> _ideas;
         private readonly LocalRecordStore<LocalProblem> _problems;
         private readonly LocalRecordStore<LocalIdeaLink> _ideaLinks;
+        private readonly ArtifactImageStore _artifactImages;
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         public RestoreService(
@@ -62,7 +63,8 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalPractice> practices,
             LocalRecordStore<LocalIdea> ideas,
             LocalRecordStore<LocalProblem> problems,
-            LocalRecordStore<LocalIdeaLink> ideaLinks)
+            LocalRecordStore<LocalIdeaLink> ideaLinks,
+            ArtifactImageStore artifactImages)
         {
             _conn = conn;
             _records = records;
@@ -76,6 +78,7 @@ namespace PersonalHub.Client.Services
             _ideas = ideas;
             _problems = problems;
             _ideaLinks = ideaLinks;
+            _artifactImages = artifactImages;
         }
 
         /// <summary>本地这台设备一共存了多少条（八类合计）。0 = 全新的空设备。</summary>
@@ -230,7 +233,21 @@ namespace PersonalHub.Client.Services
                         }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
                         .ConfigureAwait(false);
 
-                    return r.Ideas.Select(x => x.ToLocalIdea()).ToList();
+                    var rows = r.Ideas.Select(x => x.ToLocalIdea()).ToList();
+                    // 成果图跟着想法一起回来：proto 里的 bytes 写进附属表，
+                    // 否则换机后只剩一条"图片类成果"空壳（文字说明在、图没了）。
+                    foreach (var row in rows)
+                    {
+                        if (row.ArtifactImageBytes.Length == 0) continue;
+                        await _artifactImages.SaveAsync(new ArtifactImage
+                        {
+                            IdeaId = row.Id,
+                            Jpeg = row.ArtifactImageBytes,
+                            // 尺寸不进 proto（省两个字段），查看时由 Image 控件自适应即可
+                            UpdatedAt = row.UpdatedAt,
+                        }).ConfigureAwait(false);
+                    }
+                    return rows;
                 }, now, ct).ConfigureAwait(false));
 
                 // ---- 问题卡（R7.2）----

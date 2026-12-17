@@ -38,6 +38,10 @@ namespace PersonalHub.Client
         private readonly LocalRecordStore<LocalGoal> _goals;
         private readonly BlockMirrorService _mirror;
         private readonly PieceSettings _settings;
+        private readonly RecordSyncService<LocalBlock> _blockSync;
+
+        /// <summary>编辑面板要用的进行中目标，跟日历块一起刷新，避免每次展开面板都查库。</summary>
+        private List<LocalGoal> _editorGoals = new();
 
         private string _period = "today";
         private bool _busy;
@@ -51,7 +55,8 @@ namespace PersonalHub.Client
             LocalRecordStore<LocalBlock> blocks,
             LocalRecordStore<LocalGoal> goals,
             BlockMirrorService mirror,
-            PieceSettings settings)
+            PieceSettings settings,
+            RecordSyncService<LocalBlock> blockSync)
         {
             InitializeComponent();
 
@@ -59,6 +64,7 @@ namespace PersonalHub.Client
             _goals = goals;
             _mirror = mirror;
             _settings = settings;
+            _blockSync = blockSync;
 
             StylePeriodButtons();
             StyleModeButtons();
@@ -678,6 +684,10 @@ namespace PersonalHub.Client
         {
             var (from, to) = RangeOf(_period);
             _calBlocks = await _blocks.GetByRangeAsync(from, to);
+            _editorGoals = (await _goals.GetByRangeAsync(0, long.MaxValue))
+                .Where(g => g.Status == 0)
+                .OrderBy(g => g.Title)
+                .ToList();
 
             // 切档时把选中日重置到今天：避免停在上一档选过的那天让人找不到
             _calendarDay = Period.StartOfDay(DateTimeOffset.UtcNow);
@@ -938,6 +948,272 @@ namespace PersonalHub.Client
             return stack;
         }
 
+        // ============================================================
+        // 时间片就地编辑（R39）：把时间线确认页那套四 tab 搬过来，去掉记入/忽略
+        // ============================================================
+
+        /// <summary>改完只重画日历区，不重置选中日（RenderCalendarAsync 会把日期弹回今天）。</summary>
+        private async Task ReloadCalendarBlocksAsync()
+        {
+            var (from, to) = RangeOf(_period);
+            _calBlocks = await _blocks.GetByRangeAsync(from, to);
+            RenderCalendar();
+        }
+
+        private async Task SaveEditedBlockAsync(LocalBlock b)
+        {
+            b.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            b.Synced = false;
+            await _blocks.UpdateAsync(b);
+            _ = _blockSync.SyncAsync();
+        }
+
+        /// <summary>
+        /// 四 tab 就地面板：标签 / 时长 / 目标 / 备注。
+        /// 每个 tab 点完直接落库并收起，不搞"填完再点总保存"的表单。
+        /// </summary>
+        private View BuildBlockEditor(LocalBlock b, Func<Task> reload)
+        {
+            var shell = new VerticalStackLayout { Spacing = 4, Padding = new Thickness(8, 4) };
+            var tabs = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                },
+            };
+            var host = new VerticalStackLayout { Spacing = 6, IsVisible = false };
+            string active = string.Empty;
+            var tabLabels = new Dictionary<string, Label>(StringComparer.Ordinal);
+
+            async Task CommitAsync()
+            {
+                await SaveEditedBlockAsync(b);
+                await reload();
+            }
+
+            Label Chip(string text, bool selected, Action tapped)
+            {
+                var lab = new Label
+                {
+                    Text = text,
+                    FontSize = 12,
+                    Padding = new Thickness(10, 7),
+                    Margin = new Thickness(0, 0, 6, 6),
+                    BackgroundColor = selected ? Color.FromArgb("#E8F1EA") : Color.FromArgb("#F1EFE8"),
+                    TextColor = selected ? Color.FromArgb("#2F6B3C") : ChipTextLight,
+                };
+                lab.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(tapped) });
+                return lab;
+            }
+
+            View BuildPiecePanel()
+            {
+                var flex = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+                foreach (var piece in Pieces.All)
+                {
+                    string code = piece.Code;
+                    flex.Children.Add(Chip($"{piece.Emoji} {_settings.DisplayName(code)}", code == b.PieceCode,
+                        () => { b.PieceCode = code; _ = CommitAsync(); }));
+                }
+                return flex;
+            }
+
+            View BuildDurationPanel()
+            {
+                int cur = Math.Max(1, b.DurationMin);
+                var value = new Label { Text = $"时长：{BlockRowEditor.FormatMinutes(cur)}", FontSize = 12 };
+                var slider = new Slider
+                {
+                    Minimum = 1,
+                    Maximum = Math.Max(240, cur + 60),
+                    Value = cur,
+                };
+                slider.ValueChanged += (_, e) => value.Text = $"时长：{BlockRowEditor.FormatMinutes((int)e.NewValue)}";
+
+                var save = new Button
+                {
+                    Text = "保存时长",
+                    FontSize = 12,
+                    HeightRequest = 34,
+                    CornerRadius = 10,
+                    BackgroundColor = ActiveBg,
+                    TextColor = Colors.White,
+                    HorizontalOptions = LayoutOptions.Start,
+                };
+                save.Clicked += async (_, _) =>
+                {
+                    int min = Math.Max(1, (int)Math.Round(slider.Value));
+                    b.DurationMin = min;
+                    // 自动切片有起止时同步收尾，不然轴上画的还是旧时长
+                    if (b.StartedAt > 0 && b.EndedAt > b.StartedAt)
+                        b.EndedAt = b.StartedAt + min * 60_000L;
+                    await CommitAsync();
+                };
+
+                return new VerticalStackLayout { Spacing = 2, Children = { value, slider, save } };
+            }
+
+            View BuildGoalPanel()
+            {
+                var flex = new FlexLayout { Wrap = Microsoft.Maui.Layouts.FlexWrap.Wrap };
+                flex.Children.Add(Chip("不归目标", string.IsNullOrEmpty(b.GoalId),
+                    () => { b.GoalId = string.Empty; b.GoalStepId = string.Empty; _ = CommitAsync(); }));
+                foreach (var goal in _editorGoals)
+                {
+                    string id = goal.Id;
+                    flex.Children.Add(Chip(goal.Title, id == b.GoalId,
+                        () => { b.GoalId = id; _ = CommitAsync(); }));
+                }
+                return flex;
+            }
+
+            View BuildNotePanel()
+            {
+                var editor = new Editor
+                {
+                    Text = b.Note,
+                    FontSize = 13,
+                    HeightRequest = 84,
+                    Placeholder = "这段时间具体干了啥",
+                    BackgroundColor = Color.FromArgb("#F7F6F2"),
+                };
+                var save = new Button
+                {
+                    Text = "保存备注",
+                    FontSize = 12,
+                    HeightRequest = 34,
+                    CornerRadius = 10,
+                    BackgroundColor = ActiveBg,
+                    TextColor = Colors.White,
+                    HorizontalOptions = LayoutOptions.Start,
+                };
+                save.Clicked += async (_, _) =>
+                {
+                    b.Note = (editor.Text ?? string.Empty).Trim();
+                    await CommitAsync();
+                };
+                return new VerticalStackLayout { Spacing = 4, Children = { editor, save } };
+            }
+
+            void Paint()
+            {
+                foreach (var kv in tabLabels)
+                {
+                    bool on = kv.Key == active;
+                    kv.Value.BackgroundColor = on ? Color.FromArgb("#E8F1EA") : Color.FromArgb("#F1EFE8");
+                    kv.Value.TextColor = on ? Color.FromArgb("#2F6B3C") : ChipTextLight;
+                }
+            }
+
+            void Toggle(string key)
+            {
+                if (active == key)
+                {
+                    active = string.Empty;
+                    host.Children.Clear();
+                    host.IsVisible = false;
+                }
+                else
+                {
+                    active = key;
+                    host.Children.Clear();
+                    host.Children.Add(key switch
+                    {
+                        "标签" => BuildPiecePanel(),
+                        "时长" => BuildDurationPanel(),
+                        "目标" => BuildGoalPanel(),
+                        _ => BuildNotePanel(),
+                    });
+                    host.IsVisible = true;
+                }
+                Paint();
+            }
+
+            string[] keys = { "标签", "时长", "目标", "备注" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                var lab = new Label
+                {
+                    Text = key,
+                    FontSize = 12,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    VerticalTextAlignment = TextAlignment.Center,
+                    Padding = new Thickness(0, 7),
+                    Margin = new Thickness(2, 0),
+                };
+                lab.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => Toggle(key)) });
+                tabs.Add(lab, 0, i);
+                tabLabels[key] = lab;
+            }
+            Paint();
+
+            shell.Children.Add(tabs);
+            shell.Children.Add(host);
+            return shell;
+        }
+
+        /// <summary>轴模式的块太小塞不下就地面板，改用底部弹层装同一套四 tab。</summary>
+        private async Task ShowBlockEditorSheetAsync(LocalBlock b)
+        {
+            var panel = new Border
+            {
+                BackgroundColor = Colors.White,
+                StrokeThickness = 0,
+                StrokeShape = new Microsoft.Maui.Controls.Shapes.RoundRectangle
+                {
+                    CornerRadius = new CornerRadius(18, 18, 0, 0),
+                },
+                Padding = new Thickness(16, 10, 16, 18),
+                VerticalOptions = LayoutOptions.End,
+            };
+            var body = new VerticalStackLayout { Spacing = 8 };
+            body.Children.Add(new Label
+            {
+                Text = $"编辑 · {_settings.DisplayName(b.PieceCode)}",
+                FontSize = 15,
+                FontAttributes = FontAttributes.Bold,
+                TextColor = ChipTextLight,
+            });
+            body.Children.Add(new ScrollView { Content = BuildBlockEditor(b, ReloadCalendarBlocksAsync) });
+            var close = new Button
+            {
+                Text = "完成",
+                FontSize = 13,
+                HeightRequest = 38,
+                CornerRadius = 12,
+                BackgroundColor = ActiveBg,
+                TextColor = Colors.White,
+            };
+            close.Clicked += async (_, _) =>
+            {
+                try { await Shell.Current.Navigation.PopModalAsync(true); } catch { }
+            };
+            body.Children.Add(close);
+            panel.Content = body;
+
+            var dim = new Grid { BackgroundColor = Color.FromArgb("#66000000") };
+            dim.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () =>
+                {
+                    try { await Shell.Current.Navigation.PopModalAsync(true); } catch { }
+                }),
+            });
+            var root = new Grid
+            {
+                RowDefinitions = { new RowDefinition(GridLength.Star), new RowDefinition(GridLength.Auto) },
+            };
+            root.Add(dim, 0, 0);
+            root.Add(panel, 0, 1);
+            var sheet = new ContentPage { Content = root, BackgroundColor = Colors.Transparent };
+            await Shell.Current.Navigation.PushModalAsync(sheet, true);
+        }
+
         /// <summary>
         /// 轴模式（R19 重构）：左侧固定 40px 时刻列 + 右侧独立绘图区。
         /// 旧版 Gutter=0.07 是比例、时刻标签却是 44px 绝对宽，窄屏 7% 约 24px 小于 44px，
@@ -1035,6 +1311,10 @@ namespace PersonalHub.Client
             {
                 var slim = new BoxView { CornerRadius = 4 };
                 slim.SetAppThemeColor(BoxView.ColorProperty, fillL, fillD);
+                slim.GestureRecognizers.Add(new TapGestureRecognizer
+                {
+                    Command = new Command(async () => await ShowBlockEditorSheetAsync(b)),
+                });
                 return slim;
             }
 
@@ -1098,6 +1378,10 @@ namespace PersonalHub.Client
             g.Add(textCol, 1, 0);
 
             fill.Content = g;
+            fill.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await ShowBlockEditorSheetAsync(b)),
+            });
             return fill;
         }
 
@@ -1159,6 +1443,11 @@ namespace PersonalHub.Client
                         new ColumnDefinition(new GridLength(LabelW)),
                         new ColumnDefinition(new GridLength(16)),
                         new ColumnDefinition(GridLength.Star),
+                    },
+                    RowDefinitions =
+                    {
+                        new RowDefinition(GridLength.Auto),
+                        new RowDefinition(GridLength.Auto),
                     },
                     ColumnSpacing = 0,
                     Padding = new Thickness(0, 0, 0, 6),
@@ -1243,6 +1532,16 @@ namespace PersonalHub.Client
                 };
                 card.SetAppThemeColor(Border.BackgroundColorProperty, fillL, fillD);
                 row.Add(card, 2, 0);
+
+                // 点卡片就地展开四 tab 面板（标签/时长/目标/备注），没有记入/忽略
+                var editorHost = new VerticalStackLayout { IsVisible = false };
+                editorHost.Children.Add(BuildBlockEditor(b, ReloadCalendarBlocksAsync));
+                card.GestureRecognizers.Add(new TapGestureRecognizer
+                {
+                    Command = new Command(() => editorHost.IsVisible = !editorHost.IsVisible),
+                });
+                row.Add(editorHost, 1, 0);
+                Grid.SetColumnSpan(editorHost, 3);
 
                 stack.Children.Add(row);
             }

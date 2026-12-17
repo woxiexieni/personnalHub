@@ -82,6 +82,18 @@ namespace personalHub.Server.Data
         [Column("artifact_uri")]
         public string? ArtifactUri { get; set; }
 
+        /// <summary>R39：成果类型 0 文字/链接 / 1 图片 / 2 语音（占位）。</summary>
+        [Column("artifact_kind")]
+        public int ArtifactKind { get; set; }
+
+        /// <summary>R39：成果文字。文字类=链接/内容；图片/语音类=说明。</summary>
+        [Column("artifact_text")]
+        public string? ArtifactText { get; set; }
+
+        /// <summary>R39：压缩后的 JPEG 本体。BLOB 单独一列，不跟文字混读。</summary>
+        [Column("artifact_image")]
+        public byte[]? ArtifactImage { get; set; }
+
         /// <summary>
         /// 计划行动的二次分类，只对 kind = 3 有意义：0 能干的（默认）/ 1 计划。
         ///

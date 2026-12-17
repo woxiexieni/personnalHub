@@ -132,7 +132,13 @@ namespace PersonHub.Server
             if (_isService) builder.Host.UseWindowsService();
 
             // 1. 注册 gRPC 服务
-            builder.Services.AddGrpc();
+            // R39：成果图走 Idea.artifact_image（压缩后 50~100 KB）。
+            // gRPC 默认单条接收上限 4 MB，批量上传几十条带图想法会撞线；放到 16 MB。
+            builder.Services.AddGrpc(o =>
+            {
+                o.MaxReceiveMessageSize = 16 * 1024 * 1024;
+                o.MaxSendMessageSize = 16 * 1024 * 1024;
+            });
 
             // 2. 管理端网页（Razor Pages，和 gRPC 同一个宿主、同一个进程）
             //    换 Web SDK 的唯一原因就在这里：Microsoft.NET.Sdk 不带 Razor 编译任务，

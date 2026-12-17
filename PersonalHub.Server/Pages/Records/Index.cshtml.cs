@@ -39,6 +39,16 @@ namespace PersonalHub.Server.Pages.Records
         public int Total { get; private set; }
         public int TotalPages => Math.Max(1, (int)Math.Ceiling(Total / (double)PageSize));
 
+        /// <summary>
+        /// 区间汇总：只按 from/to 统计（排除软删），与上方方向/分类/关键字筛选无关。
+        /// 列表回答"这段时间的账在哪"，汇总回答"这段时间花了多少"——两块口径分开，互不干扰。
+        /// </summary>
+        public StructureResult Summary { get; private set; } = default!;
+        public string RangeLabel { get; private set; } = string.Empty;
+        public IReadOnlyList<QuickRange> QuickRanges { get; private set; } = Array.Empty<QuickRange>();
+
+        public sealed record QuickRange(string Label, string From, string To);
+
         public string CategoryName(int id)
             => Categories.FirstOrDefault(c => c.Id == id)?.Name ?? "未分类";
 
@@ -60,10 +70,57 @@ namespace PersonalHub.Server.Pages.Records
             To = Fmt.ToDateInput(to - 1);   // 回显成"含当天"的那一天
 
             Categories = _categories.All();
+            var catMap = Categories.ToDictionary(c => c.Id, c => (c.Name, c.Icon ?? string.Empty));
+            (string Name, string Icon) Lookup(int id)
+                => catMap.TryGetValue(id, out var c) ? c : ("未分类", string.Empty);
+
+            // 区间汇总：覆盖整个 from/to，排除软删。刻意不传方向/分类筛选——
+            // 汇总始终是"这段时间总共花了多少"，不管列表此刻筛成什么样。
+            // 上一周期传空，避免在没有"同期"概念的自定义区间上显示误导性的环比。
+            var rangeRows = _store.ListRows(from, to);
+            int spanDays = Math.Max(1, (int)Math.Round((to - from) / 86_400_000.0));
+            var pseudoRange = new PeriodRange(PeriodKind.Month, from, to, 0, 0, spanDays);
+            Summary = SpendingAnalyzer.BuildStructure(
+                rangeRows, Array.Empty<RecordRow>(), pseudoRange, Lookup);
+            RangeLabel = $"{Fmt.Date(from)} ~ {Fmt.Date(to - 1)}";
+            QuickRanges = BuildQuickRanges(now);
+
             var result = _store.Search(from, to, Direction, CategoryId, Q, Deleted, Math.Max(1, PageNumber), PageSize);
 
             Items = result.Items;
             Total = result.Total;
+        }
+
+        /// <summary>
+        /// 快捷区间：今天 / 本月 / 上月 / 近30天 / 今年。
+        /// 生成的日期直接填进 from/to，走同一套解析逻辑，口径完全对齐。
+        /// </summary>
+        private static IReadOnlyList<QuickRange> BuildQuickRanges(DateTimeOffset now)
+        {
+            var local = now.ToOffset(Period.Cst);
+            var dayStart = new DateTimeOffset(local.Year, local.Month, local.Day, 0, 0, 0, Period.Cst);
+
+            long Ms(DateTimeOffset d) => d.ToUnixTimeMilliseconds();
+            string Date(long ms) => Fmt.ToDateInput(ms);
+
+            var todayFrom = dayStart;
+            var monthFrom = new DateTimeOffset(local.Year, local.Month, 1, 0, 0, 0, Period.Cst);
+            var lastMonthFrom = monthFrom.AddMonths(-1);
+            var yearFrom = new DateTimeOffset(local.Year, 1, 1, 0, 0, 0, Period.Cst);
+            var last30From = dayStart.AddDays(-29);
+
+            // to 是左闭右开的右端，填给 date 输入框要回退一天才是"含当天"
+            string End(long toExclusive) => Date(toExclusive - 1);
+            long tomorrow = Ms(dayStart.AddDays(1));
+
+            return new[]
+            {
+                new QuickRange("今天", Date(Ms(todayFrom)), End(tomorrow)),
+                new QuickRange("本月", Date(Ms(monthFrom)), End(tomorrow)),
+                new QuickRange("上月", Date(Ms(lastMonthFrom)), End(Ms(monthFrom))),
+                new QuickRange("近30天", Date(Ms(last30From)), End(tomorrow)),
+                new QuickRange("今年", Date(Ms(yearFrom)), End(tomorrow)),
+            };
         }
 
         /// <summary>软删（不物理删，随时能从"显示已删除"里找回来）。</summary>

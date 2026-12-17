@@ -41,6 +41,9 @@ namespace PersonalHub.Client
         private const double SheetPeek = 150;
         // 切月的手势阈值：水平位移超过它、且明显大于垂直位移才算切月
         private const double SwipeThreshold = 45;
+        // 拖面板的跟手增益（用户 2026-12-17："划着太慢，要上端跟着手指走"）。
+        // 1.0 = 严格按手指位移；调大 = 面板跑得比手指快一点。嫌快/嫌慢改这一个数即可。
+        private const double SheetDragGain = 1.35;
 
         private readonly TodoService _todos;
         private DateTime _cursorMonth;          // 当前显示的月份（1 号）
@@ -124,7 +127,11 @@ namespace PersonalHub.Client
                         _sheetGrabY = Sheet.TranslationY;
                         break;
                     case GestureStatus.Running:
-                        double y = _sheetGrabY + e.TotalY;
+                        // 绝对映射：每帧都从按下时的固定基准重算，不依赖上一帧的位置。
+                        // 增量累加版（TranslationY += delta）在 Android 上 TotalY 偶发重置时会
+                        // 冒出一个大负 delta，面板猛跳到底再弹回 = 用户看到的"疯狂闪动"。
+                        // 绝对映射下即便 TotalY 抖动也只是一帧的偏移，不会累积放大。
+                        double y = _sheetGrabY + e.TotalY * SheetDragGain;
                         Sheet.TranslationY = Math.Clamp(y, 0, _sheetMaxY);
                         break;
                     case GestureStatus.Completed:
@@ -531,7 +538,8 @@ namespace PersonalHub.Client
             var captured = card;
             var text = new Label
             {
-                Text = card.Text,
+                // 5 步法②缩小过：卡面显示最小版（执行门槛更低），原文进详情页，没被覆盖。
+                Text = card.HasShrunk ? card.ShrunkText : card.Text,
                 FontSize = 14,
                 TextColor = card.Done ? Muted : Ink,
                 TextDecorations = card.Done ? TextDecorations.Strikethrough : TextDecorations.None,
@@ -548,15 +556,25 @@ namespace PersonalHub.Client
             View action;
             if (card.IsRepeat)
             {
+                // 只有系统今天能打卡（用户 2026-12-17 拍板：翻到昨天/明天都不能打，
+                // 未来打了是自欺、过去补卡也没必要）。非今天的卡按钮置灰只读，
+                // 历史打卡状态仍显示（✓ 已打卡），但不能再改。
+                bool canCheck = string.IsNullOrEmpty(captured.CardDay)
+                    || captured.CardDay == TodoDays.Today();
                 var checkBtn = new Button
                 {
-                    Text = card.CheckedOnDay ? "✓ 已打卡" : "打卡",
+                    Text = !canCheck
+                        ? (card.CheckedOnDay ? "✓ 已打卡" : "今天才能打")
+                        : (card.CheckedOnDay ? "✓ 已打卡" : "打卡"),
                     FontSize = 12,
                     HeightRequest = 30,
                     Padding = new Thickness(10, 0),
                     CornerRadius = 15,
-                    BackgroundColor = card.CheckedOnDay ? DotGreen : LinkBlue,
-                    TextColor = Colors.White,
+                    BackgroundColor = !canCheck
+                        ? Color.FromArgb("#EDEBE4")
+                        : (card.CheckedOnDay ? DotGreen : LinkBlue),
+                    TextColor = !canCheck ? Muted : Colors.White,
+                    IsEnabled = canCheck,
                     VerticalOptions = LayoutOptions.Center,
                 };
                 checkBtn.Clicked += async (_, _) => await OnToggleDoneAsync(captured);
@@ -599,6 +617,7 @@ namespace PersonalHub.Client
             var metaParts = new List<string>();
             if (!string.IsNullOrEmpty(card.DayTime)) metaParts.Add("🕑 " + card.DayTime);
             if (card.IsGoalStep) metaParts.Add("目标小项");
+            if (card.HasShrunk) metaParts.Add("↘ 已缩小");
             if (card.OverdueDays > 0) metaParts.Add($"⚠ 延期 {card.OverdueDays} 天 · 原定 {card.DueLabel}");
             if (!string.IsNullOrEmpty(card.Reward)) metaParts.Add("🎁 " + card.Reward);
             var metaLabel = new Label
@@ -689,8 +708,14 @@ namespace PersonalHub.Client
             {
                 if (card.IsRepeat)
                 {
-                    // 打卡永远记在"正在渲染的这一天"，不记在系统今天 —— 与 CheckedOnDay 同口径。
+                    // 只有系统今天能打卡（用户 2026-12-17 拍板）。卡片按钮已置灰，
+                    // 这里再挡一道：防止详情等其他入口带着非今天的 CardDay 绕过来写库。
                     string day = string.IsNullOrEmpty(card.CardDay) ? TodoDays.Today() : card.CardDay;
+                    if (day != TodoDays.Today())
+                    {
+                        StatusLabel.Text = "只能给今天打卡，过去和未来都不算。";
+                        return;
+                    }
                     bool nowChecked = await _todos.ToggleCheckInAsync(card.Idea.Id, card.Rule!.Round, day);
                     StatusLabel.Text = nowChecked
                         ? $"打卡成功 · {card.Text}"
