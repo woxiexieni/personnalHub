@@ -1,0 +1,211 @@
+<mxfile host="app.diagrams.net" pages="2">
+  <diagram name="第 1 页" id="Qe0hu4LI5UC-LW2N6Z31">
+    <mxGraphModel dx="3308" dy="958" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-1" edge="1" parent="1" style="shape=link;html=1;rounded=0;" value="">
+          <mxGeometry relative="1" width="100" as="geometry">
+            <mxPoint x="-860" y="710" as="sourcePoint" />
+            <mxPoint x="2180" y="714.8713550600344" as="targetPoint" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-2" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="UI层" vertex="1">
+          <mxGeometry height="30" width="60" x="-270" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-3" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="事件驱动" vertex="1">
+          <mxGeometry height="30" width="60" x="-270" y="720" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-4" parent="1" style="text;whiteSpace=wrap;" value="ContextMenuStripChlView_ItemClicked" vertex="1">
+          <mxGeometry height="40" width="240" x="250" y="40" as="geometry" />
+        </mxCell>
+        <UserObject label="D:\work\BTSClient8.0_BTS83\BTS\MainFrame.ChlView.cs.OnRigthMenu" link="D:\work\BTSClient8.0_BTS83\BTS\MainFrame.ChlView.cs" id="_gFac9Re6lZ2ucZUjSxW-6">
+          <mxCell parent="1" style="text;whiteSpace=wrap;" vertex="1">
+            <mxGeometry height="40" width="430" x="170" y="130" as="geometry" />
+          </mxCell>
+        </UserObject>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-7" edge="1" parent="1" source="_gFac9Re6lZ2ucZUjSxW-4" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.467;entryY=-0.075;entryDx=0;entryDy=0;entryPerimeter=0;" target="_gFac9Re6lZ2ucZUjSxW-6">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-18" edge="1" parent="1" source="_gFac9Re6lZ2ucZUjSxW-6" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.447;entryY=0;entryDx=0;entryDy=0;entryPerimeter=0;" target="_gFac9Re6lZ2ucZUjSxW-9">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-8" parent="1" style="shape=table;startSize=0;container=1;collapsible=0;childLayout=tableLayout;fontSize=11;fillColor=none;strokeColor=none;labelBorderColor=default;" value="" vertex="1">
+          <mxGeometry height="120" width="190" y="210" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-9" parent="_gFac9Re6lZ2ucZUjSxW-8" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;strokeColor=inherit;top=0;left=0;bottom=0;right=0;collapsible=0;dropTarget=0;fillColor=none;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=16;" value="" vertex="1">
+          <mxGeometry height="20" width="190" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-10" parent="_gFac9Re6lZ2ucZUjSxW-9" style="shape=partialRectangle;html=1;whiteSpace=wrap;connectable=0;strokeColor=inherit;overflow=hidden;fillColor=none;top=0;left=0;bottom=0;right=0;pointerEvents=1;fontSize=12;align=left;spacingLeft=5;labelBorderColor=default;" value="&lt;b&gt;状态机判断&lt;/b&gt;" vertex="1">
+          <mxGeometry height="20" width="190" as="geometry">
+            <mxRectangle height="20" width="190" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-11" parent="_gFac9Re6lZ2ucZUjSxW-8" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;strokeColor=inherit;top=0;left=0;bottom=0;right=0;collapsible=0;dropTarget=0;fillColor=none;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=16;" value="" vertex="1">
+          <mxGeometry height="40" width="190" y="20" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-12" parent="_gFac9Re6lZ2ucZUjSxW-11" style="shape=partialRectangle;html=1;whiteSpace=wrap;connectable=0;strokeColor=inherit;overflow=hidden;fillColor=none;top=0;left=0;bottom=0;right=0;pointerEvents=1;fontSize=12;align=left;spacingLeft=5;labelBorderColor=default;" value="StartMode.DS" vertex="1">
+          <mxGeometry height="40" width="190" as="geometry">
+            <mxRectangle height="40" width="190" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-13" parent="_gFac9Re6lZ2ucZUjSxW-8" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;strokeColor=inherit;top=0;left=0;bottom=0;right=0;collapsible=0;dropTarget=0;fillColor=none;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=16;" value="" vertex="1">
+          <mxGeometry height="30" width="190" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-14" parent="_gFac9Re6lZ2ucZUjSxW-13" style="shape=partialRectangle;html=1;whiteSpace=wrap;connectable=0;strokeColor=inherit;overflow=hidden;fillColor=none;top=0;left=0;bottom=0;right=0;pointerEvents=1;fontSize=12;align=left;spacingLeft=5;labelBorderColor=default;" value="StartMode.DS_CloudStep" vertex="1">
+          <mxGeometry height="30" width="190" as="geometry">
+            <mxRectangle height="30" width="190" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-15" parent="_gFac9Re6lZ2ucZUjSxW-8" style="shape=tableRow;horizontal=0;startSize=0;swimlaneHead=0;swimlaneBody=0;strokeColor=inherit;top=0;left=0;bottom=0;right=0;collapsible=0;dropTarget=0;fillColor=none;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;fontSize=16;" vertex="1">
+          <mxGeometry height="30" width="190" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-16" parent="_gFac9Re6lZ2ucZUjSxW-15" style="shape=partialRectangle;html=1;whiteSpace=wrap;connectable=0;strokeColor=inherit;overflow=hidden;fillColor=none;top=0;left=0;bottom=0;right=0;pointerEvents=1;fontSize=12;align=left;spacingLeft=5;labelBorderColor=default;" value="OnMenuStartSingle//正常模式" vertex="1">
+          <mxGeometry height="30" width="190" as="geometry">
+            <mxRectangle height="30" width="190" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-19" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=26;fillColor=none;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;html=1;" value="OnMenuStartSingle" vertex="1">
+          <mxGeometry height="210" width="400" x="640" y="157.5" as="geometry">
+            <mxRectangle height="30" width="150" x="640" y="157.5" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-20" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="&lt;span style=&quot;font-family: monospace; font-size: 14px; background-color: rgba(0, 0, 0, 0.05); color: light-dark(rgba(0, 0, 0, 0.9), rgb(255, 255, 255));&quot;&gt;EnableStart//前置检验时区检测&lt;/span&gt;" vertex="1">
+          <mxGeometry height="26" width="400" y="26" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-21" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="构建stepEdit对话框" vertex="1">
+          <mxGeometry height="26" width="400" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-45" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="阻塞，等待用户操作" vertex="1">
+          <mxGeometry height="26" width="400" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-44" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="后置检验&lt;span style=&quot;white-space: pre;&quot;&gt;&#x9;&lt;/span&gt;" vertex="1">
+          <mxGeometry height="26" width="400" y="104" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-43" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="客户定制" vertex="1">
+          <mxGeometry height="26" width="400" y="130" as="geometry" />
+        </mxCell>
+        <mxCell id="_gFac9Re6lZ2ucZUjSxW-42" parent="_gFac9Re6lZ2ucZUjSxW-19" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="发送//&lt;code class=&quot;&quot; style=&quot;box-sizing: border-box; padding-inline: 4px; border-radius: 3px; background-color: rgba(0, 0, 0, 0.05); color: rgba(0, 0, 0, 0.9); pointer-events: none; font-size: 14px;&quot;&gt;client.&lt;/code&gt;&lt;span style=&quot;color: light-dark(rgba(0, 0, 0, 0.9), rgb(255, 255, 255));&quot;&gt;&lt;code class=&quot;&quot; style=&quot;box-sizing: border-box; padding-inline: 4px; border-radius: 3px; background-color: rgba(0, 0, 0, 0.05); pointer-events: none; font-size: 14px;&quot;&gt;SetGlobalPrt&lt;/code&gt;&lt;code class=&quot;&quot; style=&quot;box-sizing: border-box; padding-inline: 4px; border-radius: 3px; pointer-events: none; font-size: 14px; background-color: rgba(0, 0, 0, 0.05);&quot;&gt;&lt;font face=&quot;-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, sans-serif&quot;&gt;&amp;amp;&amp;amp;&lt;/font&gt;&lt;/code&gt;&lt;/span&gt;&lt;font face=&quot;-apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica Neue, sans-serif&quot;&gt;&lt;span style=&quot;font-size: 14px;&quot;&gt;client.SendStartStep(listChl, stepData, sysConfig, null, sysConfig.sysSet.IsBusIndexMap);&lt;/span&gt;&lt;/font&gt;" vertex="1">
+          <mxGeometry height="54" width="400" y="156" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-1" edge="1" parent="1" source="_gFac9Re6lZ2ucZUjSxW-15" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="_gFac9Re6lZ2ucZUjSxW-19">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-26" edge="1" parent="1" source="ksOT84oIPIwOOifNYKXL-2" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.75;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="ksOT84oIPIwOOifNYKXL-22">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-2" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=26;fillColor=none;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;html=1;" value="D:\demo\Network\Client.Start.cs.&amp;nbsp;&amp;nbsp;SendStartStep" vertex="1">
+          <mxGeometry height="152" width="340" x="-180" y="390" as="geometry">
+            <mxRectangle height="30" width="300" x="230" y="440" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-4" parent="ksOT84oIPIwOOifNYKXL-2" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="根据设备号 listChl 构建List&amp;lt;List&amp;lt;Channel&amp;gt;&amp;gt; &amp;lt;设备号，list[通道]&amp;gt; listSpitChlByDev" vertex="1">
+          <mxGeometry height="40" width="340" y="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-5" parent="ksOT84oIPIwOOifNYKXL-2" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="逐设备判断设备类型，构建List&amp;lt;List&amp;lt;Channel&amp;gt;&amp;gt; listSpitChlByDev，" vertex="1">
+          <mxGeometry height="30" width="340" y="66" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-8" parent="ksOT84oIPIwOOifNYKXL-2" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="SendStart85(listChlOneDev, step, listBarcode, null, parent, bIsBusIndexMap);//发送启动信息。" vertex="1">
+          <mxGeometry height="40" width="340" y="96" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-7" parent="ksOT84oIPIwOOifNYKXL-2" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" vertex="1">
+          <mxGeometry height="8" width="340" y="136" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-6" parent="ksOT84oIPIwOOifNYKXL-2" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" vertex="1">
+          <mxGeometry height="8" width="340" y="144" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-9" edge="1" parent="1" source="_gFac9Re6lZ2ucZUjSxW-42" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;entryX=0.524;entryY=-0.007;entryDx=0;entryDy=0;entryPerimeter=0;" target="ksOT84oIPIwOOifNYKXL-2">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-17" parent="1" style="swimlane;childLayout=stackLayout;resizeParent=1;resizeParentMax=0;startSize=20;horizontal=0;horizontalStack=1;" value="疑问" vertex="1">
+          <mxGeometry height="475" width="410" x="-1400" y="40" as="geometry">
+            <mxRectangle height="50" width="40" x="-1400" y="40" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-18" collapsed="1" parent="ksOT84oIPIwOOifNYKXL-17" style="swimlane;startSize=20;" value="stepItem.ListEncodeCndBuf是干嘛的" vertex="1">
+          <mxGeometry height="475" width="40" x="20" as="geometry">
+            <mxRectangle height="475" width="310" x="20" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-21" parent="ksOT84oIPIwOOifNYKXL-18" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="&lt;span style=&quot;box-sizing: border-box; font-weight: 600; color: rgba(0, 0, 0, 0.9); font-family: -apple-system, BlinkMacSystemFont, &amp;quot;Segoe UI&amp;quot;, Roboto, &amp;quot;Helvetica Neue&amp;quot;, sans-serif; font-size: 14px; text-align: start; background-color: rgb(250, 250, 250);&quot;&gt;条件编码缓存，&lt;br&gt;第一次通道编码后，后面的通道可以直接使用&lt;/span&gt;" vertex="1">
+          <mxGeometry height="30" width="180" x="55" y="62" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-19" parent="ksOT84oIPIwOOifNYKXL-17" style="swimlane;startSize=20;" value="Lane 2" vertex="1">
+          <mxGeometry height="475" width="230" x="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-20" parent="ksOT84oIPIwOOifNYKXL-17" style="swimlane;startSize=20;" value="Lane 3" vertex="1">
+          <mxGeometry height="475" width="120" x="290" as="geometry" />
+        </mxCell>
+        <mxCell id="XI8D9j68nPjfKBZPiMpM-65" edge="1" parent="1" source="ksOT84oIPIwOOifNYKXL-22" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;" target="ksOT84oIPIwOOifNYKXL-27">
+          <mxGeometry relative="1" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-22" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=26;fillColor=none;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;html=1;" value="D:\demo\Network\Client.Plus.cs.&lt;span style=&quot;background-color: transparent;&quot;&gt;SendStart85(List&amp;lt;Channel&amp;gt; listChlSrc, Common.Step stepSrc, List&amp;lt;BarcodeDefine&amp;gt; listBarcodeSrc,&lt;/span&gt;&lt;div&gt;&amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; List&amp;lt;StepDefine&amp;gt; stepList = null, object parent = null, bool bIsBusIndexMap = false)&lt;/div&gt;" vertex="1">
+          <mxGeometry height="104" width="730" x="280" y="450" as="geometry">
+            <mxRectangle height="40" width="740" x="240" y="482" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-23" parent="ksOT84oIPIwOOifNYKXL-22" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="生成List&amp;lt;Tuple&amp;lt;List&amp;lt;Channel&amp;gt;, Common.Step, List&amp;lt;BarcodeDefine&amp;gt;&amp;gt;&amp;gt; listSendStart) 列表元组" vertex="1">
+          <mxGeometry height="26" width="730" y="26" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-24" parent="ksOT84oIPIwOOifNYKXL-22" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="遍历列表做 同一设备构建&amp;nbsp;CmdStart85&amp;nbsp; 命令。" vertex="1">
+          <mxGeometry height="26" width="730" y="52" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-25" parent="ksOT84oIPIwOOifNYKXL-22" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="cmd.SetCmds();//编码发送" vertex="1">
+          <mxGeometry height="26" width="730" y="78" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-27" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="D:\demo\NetworkBase\ClientCmd.Plus.cs.SetCmds()" vertex="1">
+          <mxGeometry height="120" width="460" x="1050" y="442" as="geometry">
+            <mxRectangle height="30" width="60" x="1030" y="482" as="alternateBounds" />
+          </mxGeometry>
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-28" parent="ksOT84oIPIwOOifNYKXL-27" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="&amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; &amp;nbsp; var stepProto = GetStepToProto(Step);//工步转换为proto结构" vertex="1">
+          <mxGeometry height="30" width="460" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-29" parent="ksOT84oIPIwOOifNYKXL-27" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 2" vertex="1">
+          <mxGeometry height="30" width="460" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-30" parent="ksOT84oIPIwOOifNYKXL-27" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 3" vertex="1">
+          <mxGeometry height="30" width="460" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-31" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=30;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;whiteSpace=wrap;html=1;" value="GetStepToProto(Step)" vertex="1">
+          <mxGeometry height="120" width="210" x="1590" y="482" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-32" parent="ksOT84oIPIwOOifNYKXL-31" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 1" vertex="1">
+          <mxGeometry height="30" width="210" y="30" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-33" parent="ksOT84oIPIwOOifNYKXL-31" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 2" vertex="1">
+          <mxGeometry height="30" width="210" y="60" as="geometry" />
+        </mxCell>
+        <mxCell id="ksOT84oIPIwOOifNYKXL-34" parent="ksOT84oIPIwOOifNYKXL-31" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=middle;spacingLeft=4;spacingRight=4;overflow=hidden;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;rotatable=0;whiteSpace=wrap;html=1;" value="Item 3" vertex="1">
+          <mxGeometry height="30" width="210" y="90" as="geometry" />
+        </mxCell>
+        <mxCell id="XI8D9j68nPjfKBZPiMpM-67" parent="1" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;autosizeText=1;fontColor=#000000;darkOpacity=0.05;fillColor=#FFF9B2;strokeColor=none;fillStyle=solid;fontSize=25;direction=west;gradientDirection=north;gradientColor=#FFF2A1;shadow=1;size=20;pointerEvents=1;" value="单点启动到设备的全链路拆解" vertex="1">
+          <mxGeometry height="150" width="340" x="-360" y="100" as="geometry" />
+        </mxCell>
+        <mxCell id="XI8D9j68nPjfKBZPiMpM-68" parent="1" style="shape=note;whiteSpace=wrap;html=1;backgroundOutline=1;autosizeText=1;fontColor=#000000;darkOpacity=0.05;fillColor=#FFF9B2;strokeColor=none;fillStyle=solid;fontSize=17;direction=west;gradientDirection=north;gradientColor=#FFF2A1;shadow=1;size=20;pointerEvents=1;" value="程序防双开以及新程序通知老程序窗口置顶" vertex="1">
+          <mxGeometry height="150" width="340" x="-1570" y="960" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+  <diagram id="1icgkbVQR7SOHSdrtlpm" name="第 2 页">
+    <mxGraphModel dx="676" dy="391" grid="1" gridSize="10" guides="1" tooltips="1" connect="1" arrows="1" fold="1" page="1" pageScale="1" pageWidth="827" pageHeight="1169" math="0" shadow="0">
+      <root>
+        <mxCell id="0" />
+        <mxCell id="1" parent="0" />
+        <mxCell id="JZbLaoufvb5qraGKIbpK-1" parent="1" style="text;html=1;whiteSpace=wrap;strokeColor=none;fillColor=none;align=center;verticalAlign=middle;rounded=0;" value="BTSAPI迁移功能" vertex="1">
+          <mxGeometry height="70" width="130" x="60" y="80" as="geometry" />
+        </mxCell>
+        <mxCell id="t7AV8FbShP4XjHehnMmv-1" parent="1" style="swimlane;fontStyle=0;childLayout=stackLayout;horizontal=1;startSize=26;fillColor=none;horizontalStack=0;resizeParent=1;resizeParentMax=0;resizeLast=0;collapsible=1;marginBottom=0;html=1;" value="List" vertex="1">
+          <mxGeometry height="78" width="210" x="190" y="230" as="geometry" />
+        </mxCell>
+        <mxCell id="t7AV8FbShP4XjHehnMmv-3" parent="t7AV8FbShP4XjHehnMmv-1" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="Item 2" vertex="1">
+          <mxGeometry height="26" width="210" y="26" as="geometry" />
+        </mxCell>
+        <mxCell id="t7AV8FbShP4XjHehnMmv-4" parent="t7AV8FbShP4XjHehnMmv-1" style="text;strokeColor=none;fillColor=none;align=left;verticalAlign=top;spacingLeft=4;spacingRight=4;overflow=hidden;rotatable=0;points=[[0,0.5],[1,0.5]];portConstraint=eastwest;whiteSpace=wrap;html=1;" value="Item 3" vertex="1">
+          <mxGeometry height="26" width="210" y="52" as="geometry" />
+        </mxCell>
+      </root>
+    </mxGraphModel>
+  </diagram>
+</mxfile>
