@@ -18,7 +18,8 @@
             <Border Style="{StaticResource FieldBorder}">
                 <Editor x:Name="TextEditor"
                         Style="{StaticResource FieldEditor}"
-                        Placeholder="比如：每天发呆10分钟 / 写完口播稿"
+                        Placeholder="比如：每天发呆10分钟 / 写完口播稿" 
+                        TextColor="Black"
                         MinimumHeightRequest="90" FontSize="16" MaxLength="500"/>
             </Border>
 
@@ -71,7 +72,8 @@
                 <VerticalStackLayout x:Name="RewardBox" Spacing="4" IsVisible="False">
                     <Label Text="集满奖励" FontSize="11" TextColor="{StaticResource Gray500}"/>
                     <Entry x:Name="RewardEntry" Text="" FontSize="15" BackgroundColor="#FFFFFF"
-                           Placeholder="比如：奶茶一杯"/>
+                           Placeholder="比如：奶茶一杯"
+                           TextColor="Black"/>
                 </VerticalStackLayout>
 
                 <!-- 提醒（UI 保留，本版不实现） -->

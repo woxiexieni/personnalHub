@@ -4,32 +4,62 @@
              x:Class="PersonalHub.Client.TimelineConfirmPage"
              Title="时间线确认">
 
-    <ScrollView>
-        <VerticalStackLayout Padding="16,12" Spacing="10">
+    <Grid>
+        <ScrollView>
+            <VerticalStackLayout Padding="16,12" Spacing="10">
 
-            <Label x:Name="HeadLabel"
-                   FontSize="13"
-                   TextColor="{StaticResource Gray500}"/>
+                <Label x:Name="HeadLabel"
+                       FontSize="13"
+                       TextColor="{StaticResource Gray500}"/>
 
-            <Button x:Name="ApplyAllBtn"
-                    Text="剩下的按候选全部入库"
-                    FontSize="13"
-                    HeightRequest="38"
-                    Padding="14,0"
-                    HorizontalOptions="Start"
-                    Clicked="OnApplyAllClicked"/>
+                <Button x:Name="ApplyAllBtn"
+                        Text="剩下的按候选全部入库"
+                        FontSize="13"
+                        HeightRequest="38"
+                        Padding="14,0"
+                        HorizontalOptions="Start"
+                        Clicked="OnApplyAllClicked"/>
 
-            <VerticalStackLayout x:Name="Rows" Spacing="10"/>
+                <VerticalStackLayout x:Name="Rows" Spacing="10"/>
 
-            <Label x:Name="EmptyLabel"
-                   Text="没有待确认的时间片。手机用过一段时间后，这里会自动攒出候选段。"
-                   FontSize="13"
-                   TextColor="{StaticResource Gray500}"
-                   IsVisible="False"/>
+                <Label x:Name="EmptyLabel"
+                       Text="没有待确认的时间片。手机用过一段时间后，这里会自动攒出候选段。"
+                       FontSize="13"
+                       TextColor="{StaticResource Gray500}"
+                       IsVisible="False"/>
 
-            <Label Text="没处理的段会原样留着，下次进来还在。要点「记入」或上面的按钮才会入库。"
-                   FontSize="11"
-                   TextColor="{StaticResource Gray500}"/>
-        </VerticalStackLayout>
-    </ScrollView>
+                <Label Text="没处理的段会原样留着，下次进来还在。要点「记入」或上面的按钮才会入库。"
+                       FontSize="11"
+                       TextColor="{StaticResource Gray500}"/>
+            </VerticalStackLayout>
+        </ScrollView>
+
+        <!-- 时间片详情浮层（R35）：点卡片信息区弹出，关掉回列表。 -->
+        <Grid x:Name="DetailOverlay" IsVisible="False" BackgroundColor="#66000000"
+              ZIndex="10" Padding="20,50">
+            <Border VerticalOptions="Center" StrokeThickness="0" Padding="0"
+                    BackgroundColor="{AppThemeBinding Light=#FFFFFF, Dark=#232321}">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="14"/>
+                </Border.StrokeShape>
+                <VerticalStackLayout Spacing="0">
+                    <Label x:Name="DetailTitle" Text="时间片详情" FontSize="15"
+                           FontAttributes="Bold" Margin="16,14,16,2"/>
+                    <ScrollView MaximumHeightRequest="420" Padding="16,6,16,4">
+                        <VerticalStackLayout x:Name="DetailBody" Spacing="8"/>
+                    </ScrollView>
+                    <HorizontalStackLayout Spacing="10" Padding="16,8,16,14" HorizontalOptions="End">
+                        <Button x:Name="DetailSplitBtn" Text="✂ 拆成两段" FontSize="12"
+                                HeightRequest="34" Padding="12,0" BackgroundColor="Transparent"
+                                TextColor="{AppThemeBinding Light=#185FA5, Dark=#7FB4E8}"
+                                BorderWidth="1"
+                                BorderColor="{AppThemeBinding Light=#E3E0D8, Dark=#3A3A36}"
+                                Clicked="OnDetailSplitClicked"/>
+                        <Button Text="关闭" FontSize="12" HeightRequest="34" Padding="14,0"
+                                Clicked="OnCloseDetailClicked"/>
+                    </HorizontalStackLayout>
+                </VerticalStackLayout>
+            </Border>
+        </Grid>
+    </Grid>
 </ContentPage>

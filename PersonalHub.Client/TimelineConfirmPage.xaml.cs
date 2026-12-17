@@ -1,29 +1,32 @@
-﻿using Microsoft.Maui.Layouts;
+using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Layouts;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 
 namespace PersonalHub.Client
 {
     /// <summary>
-    /// 时间线确认页（R13 初版，R17 改造：拖拽合并 + 已处理灰卡留显 + 归目标）。
+    /// 时间线确认页（R13 初版，R17 拖拽合并，R35 卡片重做：信息区 + 记入/忽略 + 标签/时长/目标/备注）。
     ///
     /// 设计立场（拍板时定的）：**确认节奏宁缺毋滥** —— 不实时打扰，
     /// 用户想看的时候进来，把今天的时间线一条条过一遍：
-    ///   「记入」= 候选标签对，写正式时间块（StartedAt/EndedAt 是真值）；
-    ///   「换片」= 猜错了，从 12 片里挑一个；
+    ///   「记入」= 按当前标签写正式时间块（StartedAt/EndedAt 是真值）；
     ///   「忽略」= 不想要这段。
     /// R31 起改成**必须手动确认**：关页不再自动入库，没处理的段原样留着，
     /// 下次进来还在。想批量入库就显式点「剩下的按候选全部入库」按钮。
     ///
-    /// R17 三件事（需求 2026-11-27 当面拍板）：
-    /// 1. **长按拖拽合并**：A 拖到 B 上 = A 并入 B，B 的标签说了算；
-    ///    时长 = 各段分钟数相加（中间空隙不算 —— 合并的本意是"这几段是同一件事"，
-    ///    而不是"这一整块都是"，切片不准的兜底手段）。合并是**纯前端状态**，
-    ///    确认/自动入库那一刻才结清（写一块、物理删被并段），没入库前一切可拆。
-    /// 2. **已处理不消失**：确认/自动入库的卡变灰留在时间线上（按时间混排），
-    ///    隔天进页面不再显示 —— 纯显示层过滤，块库数据不动。
-    /// 3. **归目标入口**：折叠区里手动选目标 → 小项，入库写 GoalId + GoalStepId；
-    ///    不选走自动映射（PieceSettings 的片→目标表）。
+    /// R35 改造（用户 2026-12-17 拍板，照手绘稿）：
+    ///   1. **拖拽合并**：A 拖到 B 上 = A 并入 B，B 的标签说了算。被拖走的卡从列表消失，
+    ///      目标卡信息实时更新（时间跨度取并集、时长按各段相加、列出并进来的片段）。
+    ///   2. **合并卡**：不再整卡可拖（集合内不能再合并）；卡片里列出成员片段，
+    ///      按住片段左右滑出范围 = 从集合里移出（重新变回独立卡）。
+    ///   3. **卡片布局**：左「时间片信息」+ 右竖排「记入 / 忽略」；底部四个按钮
+    ///      标签 / 时长 / 目标 / 备注（互斥，同时只展开一个面板，改完自动收起）。
+    ///      时长用滑块（分钟）直接改，拖动停下来即生效。
+    ///   4. **点信息区看详情**：浮层列出完整信息 + 合并进来的各片段；对半劈入口也收进浮层。
+    ///
+    /// 合并状态仍是**纯前端**（_absorbed 字典），确认/忽略那一刻才结清；
+    /// 标签/时长/目标/备注的改动直接落 pending_segments（标签/时长/备注落库，目标选择沿用前端态）。
     /// </summary>
     public partial class TimelineConfirmPage : ContentPage
     {
@@ -40,12 +43,12 @@ namespace PersonalHub.Client
         // 键不存在 = 走自动映射；("", "") = 明确不归；(goalId, stepId) = 手动指定。
         private readonly Dictionary<string, (string GoalId, string StepId)> _goalPicks = new();
 
-        /// <summary>R27：上次由"选小项"自动填进备注的文字，用于判断能不能覆盖（不冲掉用户手写的）。</summary>
-        private string _lastAutoNote = string.Empty;
-
         // ---- 当页缓存的目标/小项（LoadAsync 一次，卡片共享） ----
         private List<LocalGoal> _activeGoals = new();
         private Dictionary<string, List<LocalGoalStep>> _stepsByGoal = new();
+
+        // ---- 详情浮层当前看的段（拆成两段要考虑它） ----
+        private LocalPendingSegment? _detailSeg;
 
         public TimelineConfirmPage(
             LocalRecordStore<LocalPendingSegment> pending,
@@ -68,6 +71,18 @@ namespace PersonalHub.Client
             await LoadAsync();
         }
 
+        protected override bool OnBackButtonPressed()
+        {
+            // 详情浮层开着时，返回键先关浮层，不退出页面
+            if (DetailOverlay.IsVisible)
+            {
+                DetailOverlay.IsVisible = false;
+                _detailSeg = null;
+                return true;
+            }
+            return base.OnBackButtonPressed();
+        }
+
         // R31：关页不再自动入库。没处理的段保持 Status=0 留在库里，
         // 下次进来照常显示 —— 入库只由用户显式点「记入」或「全部入库」触发。
 
@@ -87,6 +102,32 @@ namespace PersonalHub.Client
                 .OrderBy(s => s.StartedAt)
                 .ToList();
 
+            // 合并状态跟着库刷新：成员换回新读出来的对象；对象没了/已被处理就顺手清掉
+            var pendingIds = segs.Where(s => s.Status == 0).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
+            foreach (var key in _absorbed.Keys.ToList())
+            {
+                if (!pendingIds.Contains(key))
+                {
+                    _absorbed.Remove(key);
+                    continue;
+                }
+                var memberIds = _absorbed[key].Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+                var fresh = segs
+                    .Where(s => s.Status == 0 && s.Id != key && memberIds.Contains(s.Id))
+                    .OrderBy(s => s.StartedAt)
+                    .ToList();
+                if (fresh.Count == 0) _absorbed.Remove(key);
+                else _absorbed[key] = fresh;
+            }
+
+            // 被拖去合并的段不再单独占一张卡（用户 2026-12-17：合并后被拖的应该消失）
+            var absorbedIds = new HashSet<string>(
+                _absorbed.Values.SelectMany(x => x).Select(x => x.Id),
+                StringComparer.Ordinal);
+            var visible = segs
+                .Where(s => s.Status != 0 || !absorbedIds.Contains(s.Id))
+                .ToList();
+
             // 目标/小项缓存（灰卡和归目标面板共用）
             _activeGoals = (await _goals.GetAllAsync())
                 .Where(g => !g.Deleted && g.Status != 2 && g.Status != 3)
@@ -101,219 +142,304 @@ namespace PersonalHub.Client
 
             Rows.Children.Clear();
 
-            int pendingCount = segs.Count(s => s.Status == 0);
-            int doneCount = segs.Count - pendingCount;
-            int unknown = segs.Count(s => s.Status == 0 && string.IsNullOrEmpty(s.PieceCode));
+            int pendingCount = visible.Count(s => s.Status == 0);
+            int doneCount = visible.Count - pendingCount;
+            int unknown = visible.Count(s => s.Status == 0 && string.IsNullOrEmpty(s.PieceCode));
 
             HeadLabel.Text = pendingCount == 0
                 ? (doneCount > 0 ? "今天的时间线都处理完了。" : "没有待确认的时间片。")
                 : $"{pendingCount} 段待确认"
-                    + (unknown > 0 ? $" · 其中 {unknown} 段没猜出标签，点「换片」自己挑" : "")
+                    + (unknown > 0 ? $" · 其中 {unknown} 段没猜出标签，点「标签」自己挑" : "")
                     + (doneCount > 0 ? $" · 另有 {doneCount} 段已处理（灰卡，隔天自动收走）" : "");
 
             EmptyLabel.IsVisible = pendingCount == 0;
-            ApplyAllBtn.IsVisible = segs.Any(s => s.Status == 0 && !string.IsNullOrEmpty(s.PieceCode));
+            ApplyAllBtn.IsVisible = visible.Any(s => s.Status == 0 && !string.IsNullOrEmpty(s.PieceCode));
 
-            foreach (var seg in segs)
+            foreach (var seg in visible)
             {
                 Rows.Children.Add(seg.Status == 0 ? BuildPendingCard(seg) : BuildDoneCard(seg));
             }
         }
 
         // ============================================================
-        // 待确认卡
+        // 待确认卡（R35 布局：信息 + 记入/忽略 + 标签/时长/目标/备注）
         // ============================================================
 
         private View BuildPendingCard(LocalPendingSegment seg)
         {
             _absorbed.TryGetValue(seg.Id, out var absorbed);
-            absorbed ??= new List<LocalPendingSegment>();
+            absorbed = (absorbed ?? new List<LocalPendingSegment>())
+                .OrderBy(a => a.StartedAt)
+                .ToList();
             int absorbedMin = absorbed.Sum(a => Math.Max(0, a.Minutes));
+            int totalMin = Math.Max(1, seg.Minutes) + absorbedMin;
+            bool merged = absorbed.Count > 0;
+
+            long fromTs = seg.StartedAt;
+            long toTs = seg.EndedAt;
+            foreach (var a in absorbed)
+            {
+                if (a.StartedAt < fromTs) fromTs = a.StartedAt;
+                if (a.EndedAt > toTs) toTs = a.EndedAt;
+            }
 
             string timeText =
-                $"{Period.ToLocalTime(seg.StartedAt):MM-dd HH:mm} – {Period.ToLocalTime(seg.EndedAt):HH:mm}"
-                + $" · {FormatMin(Math.Max(1, seg.Minutes) + absorbedMin)}";
+                $"{Period.ToLocalTime(fromTs):MM-dd HH:mm} – {Period.ToLocalTime(toTs):HH:mm}"
+                + $" · {FormatMin(totalMin)}"
+                + (merged ? $" · 合并 {absorbed.Count + 1} 段" : string.Empty);
 
             string pieceText = seg.PieceCode.Length > 0
                 ? _settings.DisplayName(seg.PieceCode)
-                : "没猜出来";
-
+                : "没猜出来（点下面「标签」挑）";
             string appText = seg.SourceApp.Length > 0
-                ? "证据：" + seg.SourceApp[(seg.SourceApp.LastIndexOf('.') + 1)..]
-                : "证据：无";
+                ? " · 证据：" + seg.SourceApp[(seg.SourceApp.LastIndexOf('.') + 1)..]
+                : string.Empty;
 
-            var info = new VerticalStackLayout { Spacing = 2 };
-            info.Children.Add(new Label { Text = timeText, FontSize = 14 });
-            var candidate = new Label
+            // ---- 左：时间片信息（点它看详情） ----
+            var info = new VerticalStackLayout { Spacing = 3 };
+            info.Children.Add(new Label { Text = timeText, FontSize = 15, FontAttributes = FontAttributes.Bold });
+            info.Children.Add(ThemedLabel($"标签：{pieceText}{appText}", 12, "#78766E", "#A8A69E"));
+            info.Children.Add(ThemedLabel(GoalToggleText(seg), 12, "#78766E", "#A8A69E"));
+            if (!string.IsNullOrWhiteSpace(seg.Note))
+                info.Children.Add(ThemedLabel($"备注：{seg.Note}", 12, "#78766E", "#A8A69E",
+                    LineBreakMode.TailTruncation));
+
+            if (merged)
             {
-                Text = $"候选：{pieceText} · {appText}",
-                FontSize = 12,
-            };
-            candidate.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#78766E"), Color.FromArgb("#A8A69E"));
-            info.Children.Add(candidate);
-
-            var stack = new VerticalStackLayout { Spacing = 8 };
-            stack.Children.Add(info);
-
-            // ---- 合并行：有被并进来的段才出现，附"拆开"（纯前端还原，没入库一切可逆）----
-            if (absorbed.Count > 0)
-            {
-                var mergeRow = new HorizontalStackLayout { Spacing = 10 };
-                var mergeLabel = new Label
-                {
-                    Text = $"已并入 {absorbed.Count} 段（时长按各段相加）",
-                    FontSize = 12,
-                };
-                mergeLabel.SetAppThemeColor(Label.TextColorProperty,
-                    Color.FromArgb("#78766E"), Color.FromArgb("#A8A69E"));
-                mergeRow.Children.Add(mergeLabel);
-
-                var unmerge = new Label { Text = "拆开", FontSize = 12 };
-                unmerge.SetAppThemeColor(Label.TextColorProperty,
-                    Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
-                var unmergeTap = new TapGestureRecognizer();
-                // 闭包捕获 seg（手势传参的坑见 memory，闭包不赌版本）
-                unmergeTap.Tapped += async (_, _) =>
-                {
-                    _absorbed.Remove(seg.Id);
-                    await LoadAsync();
-                };
-                unmerge.GestureRecognizers.Add(unmergeTap);
-                mergeRow.Children.Add(unmerge);
-
-                stack.Children.Add(mergeRow);
+                info.Children.Add(ThemedLabel(
+                    $"已并入 {absorbed.Count} 段 · 按住片段左右滑出可移出", 11, "#9A9890", "#6E6C66"));
+                foreach (var a in absorbed)
+                    info.Children.Add(BuildMemberRow(a, seg.Id));
             }
 
-            // ---- R27：对半劈 —— 一段混了多种活动时拆成两段，各自独立改标签/备注 ----
-            var split = new Label
-            {
-                Text = "✂ 拆成两段",
-                FontSize = 12,
-            };
-            split.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
-            var splitTap = new TapGestureRecognizer();
-            splitTap.Tapped += async (_, _) => await SplitSegmentAsync(seg);
-            split.GestureRecognizers.Add(splitTap);
-            stack.Children.Add(split);
+            var infoTap = new TapGestureRecognizer();
+            infoTap.Tapped += (_, _) => ShowDetail(seg, absorbed, totalMin, fromTs, toTs);
+            info.GestureRecognizers.Add(infoTap);
 
-            // ---- 折叠备注（R14.5）：点开才出现输入框，不写直接「记入」不受影响 ----
-            var noteEditor = new Editor
-            {
-                Placeholder = "备注（可选）：这段在干嘛",
-                FontSize = 12,
-                HeightRequest = 60,
-                IsVisible = false,
-            };
-            var noteToggle = new Label
-            {
-                Text = "＋ 备注",
-                FontSize = 12,
-                VerticalOptions = LayoutOptions.Center,
-            };
-            noteToggle.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
-            var noteTap = new TapGestureRecognizer();
-            noteTap.Tapped += (_, _) =>
-            {
-                noteEditor.IsVisible = !noteEditor.IsVisible;
-                noteToggle.Text = noteEditor.IsVisible ? "－ 备注" : "＋ 备注";
-            };
-            noteToggle.GestureRecognizers.Add(noteTap);
+            // ---- 面板宿主 + 四个按钮互斥的状态 ----
+            string activeKey = string.Empty;
+            var tabLabels = new Dictionary<string, Label>(StringComparer.Ordinal);
+            var panelHost = new VerticalStackLayout { Spacing = 6, IsVisible = false, Padding = new Thickness(12, 0, 12, 10) };
 
-            // ---- 换片网格：先建好藏起来，点「换片」再展开 ----
-            var picker = BuildPiecePicker(seg, noteEditor);
-            picker.IsVisible = false;
+            void PaintTabs()
+            {
+                foreach (var kv in tabLabels)
+                    SetTabColor(kv.Value, kv.Key == activeKey);
+            }
 
-            // ---- 归目标：折叠区，自动映射为默认 ----
-            var goalPanel = new VerticalStackLayout { Spacing = 6, IsVisible = false };
-            var goalToggle = new Label
+            void ClosePanels()
             {
-                Text = GoalToggleText(seg),
-                FontSize = 12,
-                VerticalOptions = LayoutOptions.Center,
-            };
-            goalToggle.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
-            var goalTap = new TapGestureRecognizer();
-            goalTap.Tapped += (_, _) =>
+                activeKey = string.Empty;
+                panelHost.Children.Clear();
+                panelHost.IsVisible = false;
+                PaintTabs();
+            }
+
+            View BuildGoalPanelView()
             {
-                if (goalPanel.IsVisible)
+                return BuildGoalPicker(seg,
+                    rebuild: () =>
+                    {
+                        // 选中某个目标后留在面板里继续列它的小项
+                        panelHost.Children.Clear();
+                        panelHost.Children.Add(BuildGoalPanelView());
+                    },
+                    reload: async () => await LoadAsync());
+            }
+
+            void TogglePanel(string key)
+            {
+                // 四个按钮互斥：点开一个自动收起另一个；再点同一个 = 收起
+                if (activeKey == key)
                 {
-                    goalPanel.IsVisible = false;
+                    ClosePanels();
+                    return;
                 }
-                else
+                activeKey = key;
+                panelHost.Children.Clear();
+                View panel = key switch
                 {
-                    BuildGoalPicker(seg, goalPanel, noteEditor);
-                    goalPanel.IsVisible = true;
-                }
-                goalToggle.Text = GoalToggleText(seg);
-            };
-            goalToggle.GestureRecognizers.Add(goalTap);
+                    "标签" => BuildPiecePicker(seg),
+                    "时长" => BuildDurationPanel(seg, absorbed, absorbedMin, totalMin),
+                    "目标" => BuildGoalPanelView(),
+                    "备注" => BuildNotePanel(seg),
+                    _ => new Label(),
+                };
+                panelHost.Children.Add(panel);
+                panelHost.IsVisible = true;
+                PaintTabs();
+            }
 
+            // ---- 右列：记入 / 忽略（竖排） ----
             var btnApply = MakePill("记入", "#185FA5", "#FFFFFF", "#185FA5", "#FFFFFF");
+            btnApply.WidthRequest = 56;
+            btnApply.HeightRequest = 34;
+            btnApply.Padding = new Thickness(0);
             btnApply.Clicked += async (_, _) =>
             {
                 if (string.IsNullOrEmpty(seg.PieceCode))
                 {
-                    picker.IsVisible = true;
+                    TogglePanel("标签");
                     return;
                 }
-                await ApplySegmentAsync(seg, seg.PieceCode, confirmed: true,
-                    noteEditor.Text ?? string.Empty);
+                await ApplySegmentAsync(seg, seg.PieceCode, confirmed: true);
             };
-
-            var btnChange = MakePill("换片", "#E6F1FB", "#185FA5", "#1E3550", "#7FB4E8");
-            btnChange.Clicked += (_, _) => picker.IsVisible = !picker.IsVisible;
 
             var btnIgnore = MakePill("忽略", "#F1EFE8", "#78766E", "#2C2C2A", "#A8A69E");
-            btnIgnore.Clicked += async (_, _) =>
+            btnIgnore.WidthRequest = 56;
+            btnIgnore.HeightRequest = 34;
+            btnIgnore.Padding = new Thickness(0);
+            btnIgnore.Clicked += async (_, _) => await IgnoreAsync(seg, absorbed);
+
+            var rightCol = new VerticalStackLayout
             {
-                seg.Status = 2;
-                await _pending.UpdateAsync(seg);
-                await LoadAsync();
+                Spacing = 6,
+                VerticalOptions = LayoutOptions.Center,
             };
+            rightCol.Children.Add(btnApply);
+            rightCol.Children.Add(btnIgnore);
 
-            var buttons = new HorizontalStackLayout { Spacing = 8 };
-            buttons.Children.Add(btnApply);
-            buttons.Children.Add(btnChange);
-            buttons.Children.Add(btnIgnore);
+            var mainGrid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                },
+                ColumnSpacing = 10,
+                Padding = new Thickness(12, 10, 10, 10),
+            };
+            mainGrid.Children.Add(info);
+            Grid.SetColumn(rightCol, 1);
+            mainGrid.Children.Add(rightCol);
 
-            stack.Children.Add(buttons);
-            stack.Children.Add(noteToggle);
-            stack.Children.Add(noteEditor);
-            stack.Children.Add(picker);
-            stack.Children.Add(goalToggle);
-            stack.Children.Add(goalPanel);
+            // ---- 底部四个按钮：标签 / 时长 / 目标 / 备注 ----
+            var tabs = new Grid { Padding = new Thickness(2, 0, 2, 0) };
+            for (int i = 0; i < 4; i++)
+                tabs.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+            string[] keys = { "标签", "时长", "目标", "备注" };
+            for (int i = 0; i < keys.Length; i++)
+            {
+                string key = keys[i];
+                var lbl = new Label
+                {
+                    Text = key,
+                    FontSize = 12,
+                    HorizontalTextAlignment = TextAlignment.Center,
+                    VerticalTextAlignment = TextAlignment.Center,
+                    Padding = new Thickness(0, 8),
+                };
+                var tap = new TapGestureRecognizer();
+                tap.Tapped += (_, _) => TogglePanel(key);
+                lbl.GestureRecognizers.Add(tap);
+                Grid.SetColumn(lbl, i);
+                tabs.Children.Add(lbl);
+                tabLabels[key] = lbl;
+            }
+            PaintTabs();
+
+            var divider = new BoxView { HeightRequest = 1 };
+            divider.SetAppThemeColor(BoxView.ColorProperty, Color.FromArgb("#EFEDE5"), Color.FromArgb("#34342F"));
+
+            var rootStack = new VerticalStackLayout { Spacing = 0 };
+            rootStack.Children.Add(mainGrid);
+            rootStack.Children.Add(divider);
+            rootStack.Children.Add(tabs);
+            rootStack.Children.Add(panelHost);
 
             var card = new Border
             {
                 StrokeThickness = 1,
-                Padding = new Thickness(12, 10),
-                Content = stack,
+                Padding = new Thickness(0),
+                Content = rootStack,
             };
             card.SetAppThemeColor(Border.StrokeProperty,
                 Color.FromArgb("#E3E0D8"), Color.FromArgb("#3A3A36"));
 
-            AttachMergeGestures(card, seg);
+            // 合并卡不再整卡可拖（集合内不能再合并）；独立卡仍可拖去别的卡上合并
+            AttachMergeGestures(card, seg, canDrag: !merged);
             return card;
+        }
+
+        /// <summary>
+        /// 合并卡里的成员片段行：按住左右滑出（位移超过阈值）= 从集合里移出，
+        /// 回到独立卡。用 Pan 跟手拖动并给位移，松手时没滑出就弹回原位。
+        /// </summary>
+        private View BuildMemberRow(LocalPendingSegment a, string parentId)
+        {
+            string piece = a.PieceCode.Length > 0 ? _settings.DisplayName(a.PieceCode) : "未分类";
+            var text = ThemedLabel(
+                $"≡  {Period.ToLocalTime(a.StartedAt):HH:mm}–{Period.ToLocalTime(a.EndedAt):HH:mm} · {FormatMin(Math.Max(1, a.Minutes))} · {piece}",
+                12, "#44443F", "#C9C7BF");
+
+            var row = new Border
+            {
+                StrokeThickness = 1,
+                Padding = new Thickness(8, 6),
+                Content = text,
+            };
+            row.SetAppThemeColor(Border.StrokeProperty, Color.FromArgb("#E3E0D8"), Color.FromArgb("#3A3A36"));
+            row.StrokeShape = new RoundRectangle { CornerRadius = 8 };
+
+            double totalX = 0, totalY = 0;
+            var pan = new PanGestureRecognizer();
+            pan.PanUpdated += async (_, e) =>
+            {
+                switch (e.StatusType)
+                {
+                    case GestureStatus.Started:
+                        totalX = totalY = 0;
+                        row.Opacity = 0.55;
+                        break;
+                    case GestureStatus.Running:
+                        totalX = e.TotalX;
+                        totalY = e.TotalY;
+                        row.TranslationX = e.TotalX;
+                        row.TranslationY = e.TotalY;
+                        break;
+                    case GestureStatus.Completed:
+                    case GestureStatus.Canceled:
+                        bool movedOut = Math.Abs(totalX) > 64 || Math.Abs(totalY) > 44;
+                        row.TranslationX = 0;
+                        row.TranslationY = 0;
+                        row.Opacity = 1;
+                        if (e.StatusType == GestureStatus.Completed && movedOut)
+                            await RemoveMemberAsync(parentId, a.Id);
+                        break;
+                }
+            };
+            row.GestureRecognizers.Add(pan);
+            return row;
+        }
+
+        /// <summary>把成员从合并集合里移出：原段还在库里，下次 LoadAsync 自动变回独立卡。</summary>
+        private async Task RemoveMemberAsync(string parentId, string memberId)
+        {
+            if (!_absorbed.TryGetValue(parentId, out var list)) return;
+            int idx = list.FindIndex(a => a.Id == memberId);
+            if (idx < 0) return;
+            list.RemoveAt(idx);
+            if (list.Count == 0) _absorbed.Remove(parentId);
+            await LoadAsync();
         }
 
         // ============================================================
         // 拖拽合并（照 QuadrantPage 的 DragGestureRecognizer/DropGestureRecognizer 模子）
         // ============================================================
 
-        /// <summary>待确认卡既是拖拽源（Android 长按天然触发）也是放置目标（拖到谁上并入谁）。</summary>
-        private void AttachMergeGestures(Border card, LocalPendingSegment seg)
+        /// <summary>待确认卡既是拖拽源（Android 长按天然触发）也是放置目标（拖到谁上并入谁）。合并卡只做放置目标。</summary>
+        private void AttachMergeGestures(Border card, LocalPendingSegment seg, bool canDrag)
         {
-            var drag = new DragGestureRecognizer();
-            drag.DragStarting += (_, e) =>
+            if (canDrag)
             {
-                try { e.Data.Properties["segId"] = seg.Id; }
-                catch { /* 个别平台不支持 Properties，拖不起来就拖不起来，不影响点 */ }
-            };
-            card.GestureRecognizers.Add(drag);
+                var drag = new DragGestureRecognizer();
+                drag.DragStarting += (_, e) =>
+                {
+                    try { e.Data.Properties["segId"] = seg.Id; }
+                    catch { /* 个别平台不支持 Properties，拖不起来就拖不起来，不影响点 */ }
+                };
+                card.GestureRecognizers.Add(drag);
+            }
 
             var drop = new DropGestureRecognizer { AllowDrop = true };
             drop.DragOver += (_, e) =>
@@ -351,10 +477,15 @@ namespace PersonalHub.Client
             var from = all.FirstOrDefault(s => s.Id == fromId && s.Status == 0);
             if (from is null) return;
 
-            // 已被并进别的卡的段不能再被拖（它已经不在列表上了，防御一下并发态）
+            // 已被并进别的卡的段不能再被拖（它已经在合并卡里，只能拖出去，不能再合并）
             foreach (var list in _absorbed.Values)
             {
                 if (list.Any(a => a.Id == fromId)) return;
+            }
+            // onto 自己不能是别的集合的成员
+            foreach (var list in _absorbed.Values)
+            {
+                if (list.Any(a => a.Id == ontoId)) return;
             }
 
             if (!_absorbed.TryGetValue(ontoId, out var target))
@@ -406,11 +537,11 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
-        // 换片网格 / 归目标面板
+        // 四个面板：标签 / 时长 / 目标 / 备注（建在卡片下面，改完 LoadAsync 收起）
         // ============================================================
 
-        /// <summary>12 个片的胶囊网格，点一个 = 按这个片记入（confirmed 路径）。备注从 noteEditor 带走。</summary>
-        private FlexLayout BuildPiecePicker(LocalPendingSegment seg, Editor noteEditor)
+        /// <summary>标签：12 个片的胶囊网格。选中只改标签并落库，不再顺手记入（记入是右边那个按钮的事）。</summary>
+        private View BuildPiecePicker(LocalPendingSegment seg)
         {
             var flex = new FlexLayout
             {
@@ -420,33 +551,73 @@ namespace PersonalHub.Client
 
             foreach (var piece in Pieces.All)
             {
-                var btn = new Button
-                {
-                    Text = $"{piece.Emoji} {_settings.DisplayName(piece.Code)}",
-                    FontSize = 12,
-                    HeightRequest = 32,
-                    Padding = new Thickness(10, 0),
-                    CornerRadius = 16,
-                };
-                btn.SetAppThemeColor(Button.BackgroundColorProperty,
-                    Color.FromArgb("#E6F1FB"), Color.FromArgb("#1E3550"));
-                btn.SetAppThemeColor(Button.TextColorProperty,
-                    Color.FromArgb("#185FA5"), Color.FromArgb("#7FB4E8"));
-                // 闭包捕获 seg 和 piece.Code（Border/手势传参的坑见 memory，闭包不赌版本）
-                btn.Clicked += async (_, _) =>
-                    await ApplySegmentAsync(seg, piece.Code, confirmed: true,
-                        noteEditor.Text ?? string.Empty);
-                flex.Children.Add(btn);
+                string code = piece.Code;
+                bool selected = code == seg.PieceCode;
+                flex.Children.Add(GoalChip(
+                    $"{piece.Emoji} {_settings.DisplayName(piece.Code)}",
+                    selected,
+                    () => _ = SetPieceAsync(seg, code)));
             }
-
             return flex;
         }
 
-        /// <summary>归目标折叠区：自动 / 不归 / 各目标，选中目标后再挑小项。选完重建一次以刷新选中态。</summary>
-        private void BuildGoalPicker(LocalPendingSegment seg, VerticalStackLayout panel, Editor noteEditor)
+        private async Task SetPieceAsync(LocalPendingSegment seg, string code)
         {
-            panel.Children.Clear();
+            seg.PieceCode = code;
+            await _pending.UpdateAsync(seg);
+            await LoadAsync();
+        }
 
+        /// <summary>
+        /// 时长：滑块（单位分钟）。合并卡只改主段时长，使「总时长 = 主段 + 已并入各段」等于滑块值。
+        /// 拖动停下 700ms 就落库并收起面板（不赌 Slider.DragCompleted 在各平台都触发）。
+        /// </summary>
+        private View BuildDurationPanel(LocalPendingSegment seg, List<LocalPendingSegment> absorbed,
+            int absorbedMin, int totalMin)
+        {
+            int min = absorbed.Count > 0 ? absorbedMin + 1 : 1;
+            int cur = Math.Clamp(totalMin, min, int.MaxValue);
+            int max = Math.Max(240, cur + 60);
+
+            var valueLabel = new Label { Text = $"时长：{cur} 分钟", FontSize = 13, FontAttributes = FontAttributes.Bold };
+            var slider = new Slider
+            {
+                Minimum = min,
+                Maximum = max,
+                Value = cur,
+            };
+            var stack = new VerticalStackLayout { Spacing = 2 };
+            stack.Children.Add(valueLabel);
+            stack.Children.Add(slider);
+            stack.Children.Add(ThemedLabel($"拖动调整，单位分钟（{min}–{max}）", 11, "#9A9890", "#6E6C66"));
+
+            bool ready = false;
+            int pending = cur;
+            CancellationTokenSource? cts = null;
+            slider.ValueChanged += async (_, e) =>
+            {
+                if (!ready) return;
+                pending = (int)Math.Round(e.NewValue);
+                valueLabel.Text = $"时长：{pending} 分钟";
+                cts?.Cancel();
+                cts?.Dispose();
+                cts = new CancellationTokenSource();
+                try { await Task.Delay(700, cts.Token); }
+                catch (TaskCanceledException) { return; }
+
+                ready = false;   // 收尾一次，防止重复落库
+                int segMin = Math.Max(1, pending - absorbedMin);
+                seg.EndedAt = seg.StartedAt + segMin * 60_000L;
+                await _pending.UpdateAsync(seg);
+                await LoadAsync();
+            };
+            ready = true;
+            return stack;
+        }
+
+        /// <summary>目标：自动 / 不归 / 各目标（有则列小项，选完落前端态并收起；选中目标先留在面板里列小项）。</summary>
+        private View BuildGoalPicker(LocalPendingSegment seg, Action rebuild, Func<Task> reload)
+        {
             bool manual = _goalPicks.TryGetValue(seg.Id, out var pick);
             if (!manual) pick = ("", "");
 
@@ -459,28 +630,29 @@ namespace PersonalHub.Client
             flex.Children.Add(GoalChip("自动", !manual, () =>
             {
                 _goalPicks.Remove(seg.Id);
-                BuildGoalPicker(seg, panel, noteEditor);
+                _ = reload();
             }));
 
             flex.Children.Add(GoalChip("不归目标", manual && pick.GoalId.Length == 0, () =>
             {
                 _goalPicks[seg.Id] = ("", "");
-                BuildGoalPicker(seg, panel, noteEditor);
+                _ = reload();
             }));
 
             foreach (var goal in _activeGoals)
             {
-                var goalId = goal.Id;
+                string goalId = goal.Id;
                 flex.Children.Add(GoalChip(goal.Title, manual && pick.GoalId == goalId, () =>
                 {
                     _goalPicks[seg.Id] = (goalId, string.Empty);
-                    BuildGoalPicker(seg, panel, noteEditor);
+                    if (_stepsByGoal.TryGetValue(goalId, out var st) && st.Count > 0) rebuild();
+                    else _ = reload();
                 }));
             }
 
+            var panel = new VerticalStackLayout { Spacing = 6 };
             panel.Children.Add(flex);
 
-            // 小项行：只在手动选中某个目标时出现
             if (manual && pick.GoalId.Length > 0
                 && _stepsByGoal.TryGetValue(pick.GoalId, out var steps)
                 && steps.Count > 0)
@@ -492,27 +664,48 @@ namespace PersonalHub.Client
                 };
                 foreach (var step in steps)
                 {
-                    var stepId = step.Id;
-                    var goalId = pick.GoalId;
+                    string stepId = step.Id;
+                    string goalId = pick.GoalId;
                     stepFlex.Children.Add(GoalChip(step.Title, pick.StepId == stepId, () =>
                     {
                         _goalPicks[seg.Id] = (goalId, stepId);
-                        // R27：选小项 → 备注自动填小项名（用户还能手动改）。
-                        // 只在备注空着、或还是上次自动填的旧小项名时覆盖，不冲掉用户自己写的内容。
-                        if (string.IsNullOrWhiteSpace(noteEditor.Text)
-                            || noteEditor.Text == _lastAutoNote)
-                        {
-                            noteEditor.Text = step.Title;
-                            _lastAutoNote = step.Title;
-                        }
-                        BuildGoalPicker(seg, panel, noteEditor);
+                        _ = reload();
                     }));
                 }
                 panel.Children.Add(stepFlex);
             }
+
+            return panel;
         }
 
-        /// <summary>归目标面板里的小胶囊：选中态填蓝，未选中态淡底。</summary>
+        /// <summary>备注：内联编辑框 + 完成。点完成落库并收起（备注写进 pending_segments.Note）。</summary>
+        private View BuildNotePanel(LocalPendingSegment seg)
+        {
+            var editor = new Editor
+            {
+                Placeholder = "这段在干嘛（可选）",
+                FontSize = 12,
+                HeightRequest = 64,
+                Text = seg.Note,
+            };
+            var done = MakePill("完成", "#185FA5", "#FFFFFF", "#185FA5", "#FFFFFF");
+            done.HeightRequest = 30;
+            done.Padding = new Thickness(14, 0);
+            done.HorizontalOptions = LayoutOptions.End;
+            done.Clicked += async (_, _) =>
+            {
+                seg.Note = (editor.Text ?? string.Empty).Trim();
+                await _pending.UpdateAsync(seg);
+                await LoadAsync();
+            };
+
+            var panel = new VerticalStackLayout { Spacing = 6 };
+            panel.Children.Add(editor);
+            panel.Children.Add(done);
+            return panel;
+        }
+
+        /// <summary>面板里的小胶囊：选中态填蓝，未选中态淡底。</summary>
         private Button GoalChip(string text, bool selected, Action onTap)
         {
             var btn = new Button
@@ -543,30 +736,188 @@ namespace PersonalHub.Client
             return btn;
         }
 
-        /// <summary>折叠行文案：自动映射的目标名 / 手动选择 / 不归。</summary>
+        /// <summary>信息区/详情里显示的当前目标文案：自动映射 / 手动选择 / 不归。</summary>
         private string GoalToggleText(LocalPendingSegment seg)
         {
             if (!_goalPicks.TryGetValue(seg.Id, out var pick))
             {
                 string autoId = _settings.HasGoalFor(seg.PieceCode) ? _settings.GoalFor(seg.PieceCode) : string.Empty;
                 string autoName = _activeGoals.FirstOrDefault(g => g.Id == autoId)?.Title ?? string.Empty;
-                return autoName.Length > 0 ? $"归目标：自动 →「{autoName}」" : "归目标";
+                return autoName.Length > 0 ? $"目标：自动 →「{autoName}」" : "目标：自动";
             }
-            if (pick.GoalId.Length == 0) return "归目标：不归";
+            if (pick.GoalId.Length == 0) return "目标：不归";
             string name = _activeGoals.FirstOrDefault(g => g.Id == pick.GoalId)?.Title ?? "（已结束）";
-            return $"归目标：手动 →「{name}」";
+            return $"目标：手动 →「{name}」";
         }
 
         // ============================================================
-        // 入库
+        // 详情浮层
+        // ============================================================
+
+        private void ShowDetail(LocalPendingSegment seg, List<LocalPendingSegment> absorbed,
+            int totalMin, long fromTs, long toTs)
+        {
+            _detailSeg = seg;
+            DetailTitle.Text = absorbed.Count > 0 ? $"时间片详情 · 合并 {absorbed.Count + 1} 段" : "时间片详情";
+            DetailBody.Children.Clear();
+
+            string piece = seg.PieceCode.Length > 0 ? _settings.DisplayName(seg.PieceCode) : "没猜出来";
+            DetailBody.Children.Add(DetailRow("时间",
+                $"{Period.ToLocalTime(fromTs):MM-dd HH:mm} – {Period.ToLocalTime(toTs):HH:mm}"));
+            DetailBody.Children.Add(DetailRow("时长", $"{FormatMin(totalMin)}（{totalMin} 分钟）"));
+            DetailBody.Children.Add(DetailRow("标签", piece));
+            DetailBody.Children.Add(DetailRow("目标", GoalToggleText(seg).Replace("目标：", string.Empty)));
+            DetailBody.Children.Add(DetailRow("备注", string.IsNullOrWhiteSpace(seg.Note) ? "（无）" : seg.Note));
+            if (seg.SourceApp.Length > 0)
+                DetailBody.Children.Add(DetailRow("证据", seg.SourceApp));
+
+            if (absorbed.Count > 0)
+            {
+                DetailBody.Children.Add(DetailRow("合并片段", $"{absorbed.Count} 段（时长按各段相加）"));
+                int n = 2;
+                foreach (var a in absorbed)
+                {
+                    string ap = a.PieceCode.Length > 0 ? _settings.DisplayName(a.PieceCode) : "未分类";
+                    string line = $"{Period.ToLocalTime(a.StartedAt):HH:mm}–{Period.ToLocalTime(a.EndedAt):HH:mm}"
+                                  + $" · {Math.Max(1, a.Minutes)} 分钟 · {ap}";
+                    if (!string.IsNullOrWhiteSpace(a.Note)) line += $"\n备注：{a.Note}";
+                    DetailBody.Children.Add(DetailRow($"片段 {n}", line));
+                    n++;
+                }
+            }
+
+            DetailSplitBtn.IsVisible = absorbed.Count == 0;
+            DetailOverlay.IsVisible = true;
+        }
+
+        private static View DetailRow(string key, string value)
+        {
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+                {
+                    new ColumnDefinition(68),
+                    new ColumnDefinition(GridLength.Star),
+                },
+                ColumnSpacing = 8,
+            };
+            var k = new Label { Text = key, FontSize = 12, VerticalOptions = LayoutOptions.Start };
+            k.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#78766E"), Color.FromArgb("#A8A69E"));
+            var v = new Label { Text = value, FontSize = 13, LineBreakMode = LineBreakMode.WordWrap };
+            v.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb("#2C2C2A"), Color.FromArgb("#E8E6DF"));
+            grid.Children.Add(k);
+            Grid.SetColumn(v, 1);
+            grid.Children.Add(v);
+            return grid;
+        }
+
+        private void OnCloseDetailClicked(object? sender, EventArgs e)
+        {
+            DetailOverlay.IsVisible = false;
+            _detailSeg = null;
+        }
+
+        private async void OnDetailSplitClicked(object? sender, EventArgs e)
+        {
+            var seg = _detailSeg;
+            DetailOverlay.IsVisible = false;
+            _detailSeg = null;
+            if (seg is not null) await SplitSegmentAsync(seg);
+        }
+
+        // ============================================================
+        // 入库 / 忽略
         // ============================================================
 
         /// <summary>
         /// 把一段写进正式时间块。confirmed = 人点过（状态 1）；
         /// 否则走兜底（状态 3 + AutoApplied 标记，统计口径可区分）。
-        /// 有被并段时：时长 = 各段相加，起止锚在目标卡（拖到谁上听谁的），
+        /// 有被并段时：时长 = 各段相加，起止取各段的并集（最早开始 ~ 最晚结束），
         /// 被并段物理删除（其信息已并入这一块）。
         /// </summary>
+        private async Task ApplySegmentAsync(LocalPendingSegment seg, string pieceCode, bool confirmed)
+        {
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+            _absorbed.TryGetValue(seg.Id, out var absorbed);
+            absorbed ??= new List<LocalPendingSegment>();
+            int minutes = Math.Max(1, seg.Minutes) + absorbed.Sum(a => Math.Max(0, a.Minutes));
+
+            long fromTs = seg.StartedAt;
+            long toTs = seg.EndedAt;
+            foreach (var a in absorbed)
+            {
+                if (a.StartedAt < fromTs) fromTs = a.StartedAt;
+                if (a.EndedAt > toTs) toTs = a.EndedAt;
+            }
+
+            // 归目标：手动选择优先（"" = 明确不归），否则走片→目标自动映射
+            string goalId;
+            string stepId;
+            if (_goalPicks.TryGetValue(seg.Id, out var pick))
+            {
+                goalId = pick.GoalId;
+                stepId = pick.StepId;
+            }
+            else
+            {
+                goalId = _settings.HasGoalFor(pieceCode) ? _settings.GoalFor(pieceCode) : string.Empty;
+                stepId = string.Empty;
+            }
+
+            await _blocks.InsertAsync(new LocalBlock
+            {
+                Id = Guid.NewGuid().ToString("N"),
+                PieceCode = pieceCode,
+                OccurredAt = seg.StartedAt,
+                DurationMin = minutes,
+                GoalId = goalId,
+                GoalStepId = stepId,
+                Note = seg.Note ?? string.Empty,
+                Worth = 0,
+                Lesson = string.Empty,
+                PlanId = string.Empty,
+                Anomaly = IsCrossDay(seg) ? 1 : 0,
+                Mood = 0,
+                // 重点：从这里开始，时间块终于有真实的起止时刻了
+                StartedAt = fromTs,
+                EndedAt = toTs,
+                CreatedAt = now,
+                UpdatedAt = now,
+            });
+
+            seg.Status = confirmed ? 1 : 3;
+            seg.AutoApplied = !confirmed;
+            seg.PieceCode = pieceCode;   // 换片后灰卡显示真实片，不是旧候选
+            seg.ConfirmedAt = now;
+            await _pending.UpdateAsync(seg);
+
+            // 被并段结清：物理删（pending_segments 本来就是"过期直接物理删"的口径）
+            foreach (var a in absorbed)
+            {
+                await _pending.DeleteAsync(a.Id);
+            }
+            _absorbed.Remove(seg.Id);
+            _goalPicks.Remove(seg.Id);
+
+            await LoadAsync();
+        }
+
+        /// <summary>忽略：合并集合连成员一起忽略（只标状态，不删库）。</summary>
+        private async Task IgnoreAsync(LocalPendingSegment seg, List<LocalPendingSegment> absorbed)
+        {
+            seg.Status = 2;
+            await _pending.UpdateAsync(seg);
+            foreach (var a in absorbed)
+            {
+                a.Status = 2;
+                await _pending.UpdateAsync(a);
+            }
+            _absorbed.Remove(seg.Id);
+            _goalPicks.Remove(seg.Id);
+            await LoadAsync();
+        }
+
         /// <summary>
         /// R27 对半劈：把一段从时间中点拆成两段待确认段。
         /// 前半段沿用原记录（保留它已有的标签/归目标选择），后半段新建一条、继承证据但清空标签。
@@ -609,67 +960,6 @@ namespace PersonalHub.Client
             {
                 await DisplayAlert("拆分失败", ex.Message, "好");
             }
-        }
-
-        private async Task ApplySegmentAsync(LocalPendingSegment seg, string pieceCode, bool confirmed,
-            string note = "")
-        {
-            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-
-            _absorbed.TryGetValue(seg.Id, out var absorbed);
-            absorbed ??= new List<LocalPendingSegment>();
-            int minutes = Math.Max(1, seg.Minutes) + absorbed.Sum(a => Math.Max(0, a.Minutes));
-
-            // 归目标：手动选择优先（"" = 明确不归），否则走片→目标自动映射
-            string goalId;
-            string stepId;
-            if (_goalPicks.TryGetValue(seg.Id, out var pick))
-            {
-                goalId = pick.GoalId;
-                stepId = pick.StepId;
-            }
-            else
-            {
-                goalId = _settings.HasGoalFor(pieceCode) ? _settings.GoalFor(pieceCode) : string.Empty;
-                stepId = string.Empty;
-            }
-
-            await _blocks.InsertAsync(new LocalBlock
-            {
-                Id = Guid.NewGuid().ToString("N"),
-                PieceCode = pieceCode,
-                OccurredAt = seg.StartedAt,
-                DurationMin = minutes,
-                GoalId = goalId,
-                GoalStepId = stepId,
-                Note = note ?? string.Empty,
-                Worth = 0,
-                Lesson = string.Empty,
-                PlanId = string.Empty,
-                Anomaly = IsCrossDay(seg) ? 1 : 0,
-                Mood = 0,
-                // 重点：从这里开始，时间块终于有真实的起止时刻了
-                StartedAt = seg.StartedAt,
-                EndedAt = seg.EndedAt,
-                CreatedAt = now,
-                UpdatedAt = now,
-            });
-
-            seg.Status = confirmed ? 1 : 3;
-            seg.AutoApplied = !confirmed;
-            seg.PieceCode = pieceCode;   // 换片后灰卡显示真实片，不是旧候选
-            seg.ConfirmedAt = now;
-            await _pending.UpdateAsync(seg);
-
-            // 被并段结清：物理删（pending_segments 本来就是"过期直接物理删"的口径）
-            foreach (var a in absorbed)
-            {
-                await _pending.DeleteAsync(a.Id);
-            }
-            _absorbed.Remove(seg.Id);
-            _goalPicks.Remove(seg.Id);
-
-            await LoadAsync();
         }
 
         /// <summary>「剩下的按候选全部入库」：空候选段跳过（留着等人挑）。</summary>
@@ -726,6 +1016,22 @@ namespace PersonalHub.Client
             btn.SetAppThemeColor(Button.TextColorProperty,
                 Color.FromArgb(fgL), Color.FromArgb(fgD));
             return btn;
+        }
+
+        private static Label ThemedLabel(string text, double fontSize, string lightHex, string darkHex,
+            LineBreakMode brk = LineBreakMode.WordWrap)
+        {
+            var lbl = new Label { Text = text, FontSize = fontSize, LineBreakMode = brk };
+            lbl.SetAppThemeColor(Label.TextColorProperty, Color.FromArgb(lightHex), Color.FromArgb(darkHex));
+            return lbl;
+        }
+
+        private static void SetTabColor(Label lbl, bool active)
+        {
+            lbl.SetAppThemeColor(Label.TextColorProperty,
+                active ? Color.FromArgb("#185FA5") : Color.FromArgb("#78766E"),
+                active ? Color.FromArgb("#7FB4E8") : Color.FromArgb("#A8A69E"));
+            lbl.FontAttributes = active ? FontAttributes.Bold : FontAttributes.None;
         }
     }
 }

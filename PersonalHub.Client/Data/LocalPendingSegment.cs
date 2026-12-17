@@ -61,6 +61,12 @@ namespace PersonalHub.Client.Data
         public long ConfirmedAt { get; set; }
 
         /// <summary>
+        /// R35：确认页给这段写的备注。改完立即落库（旧版只存在输入框里、离开页面就丢）。
+        /// 记入时原样写进 LocalBlock.Note。
+        /// </summary>
+        public string Note { get; set; } = string.Empty;
+
+        /// <summary>
         /// 0 待确认 / 1 已确认（人点过「记入」或「换片」，已写 blocks） /
         /// 2 已忽略 / 3 已自动入库（兜底路径，AutoApplied = true）。
         /// </summary>
