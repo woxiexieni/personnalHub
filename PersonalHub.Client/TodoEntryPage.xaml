@@ -51,12 +51,7 @@
                     <VerticalStackLayout Spacing="4">
                         <Label Text="目标次数（如 5）" FontSize="11" TextColor="{StaticResource Gray500}"/>
                         <Entry x:Name="TargetEntry" Text="5" Keyboard="Numeric" FontSize="15"
-                               BackgroundColor="#FFFFFF" Placeholder="5"/>
-                    </VerticalStackLayout>
-                    <VerticalStackLayout Spacing="4">
-                        <Label Text="在几天内（如 7）" FontSize="11" TextColor="{StaticResource Gray500}"/>
-                        <Entry x:Name="WindowEntry" Text="7" Keyboard="Numeric" FontSize="15"
-                               BackgroundColor="#FFFFFF" Placeholder="7"/>
+                               BackgroundColor="#FFFFFF" TextColor="Black" Placeholder="5"/>
                     </VerticalStackLayout>
                 </Grid>
 

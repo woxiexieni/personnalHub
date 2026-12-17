@@ -182,6 +182,7 @@ namespace PersonalHub.Client
             builder.Services.AddTransient<ProblemEditPage>();   // 问题卡列表/AI 建议立卡 → 建卡/编辑
             builder.Services.AddSingleton<CalendarTodoPage>();  // 概览 → 日历/待办（R32；单例避免每次回来重建月历）
             builder.Services.AddTransient<TodoEntryPage>();     // 日历页 + 号 → 新增待办（R32）
+            builder.Services.AddTransient<TodoDetailPage>();    // 日历页卡片 → 待办详情（R33）
 
             var app = builder.Build();
 

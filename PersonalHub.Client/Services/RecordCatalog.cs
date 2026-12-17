@@ -60,6 +60,9 @@ namespace PersonalHub.Client.Services
         /// <summary>R32：新增待办（带重复/奖励属性）。从日历页 + 号进，不在目录里。</summary>
         public const string TodoEntryRoute = "todo/entry";
 
+        /// <summary>R33：待办详情（带 ?id=）。从日历页点卡片进，不在目录里。</summary>
+        public const string TodoDetailRoute = "todo/detail";
+
         /// <summary>问题卡列表路由（R7.1）：随时可翻的"债"清单。</summary>
         public const string ProblemRoute = "problem/list";
 

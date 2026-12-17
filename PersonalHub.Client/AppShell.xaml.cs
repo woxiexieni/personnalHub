@@ -116,6 +116,9 @@ namespace PersonalHub.Client
             Routing.RegisterRoute(
                 RecordCatalog.TodoEntryRoute,
                 new ServiceRouteFactory(typeof(TodoEntryPage)));
+            Routing.RegisterRoute(
+                RecordCatalog.TodoDetailRoute,
+                new ServiceRouteFactory(typeof(TodoDetailPage)));
 
             // 以前这里还有一个「数据与恢复」页。2026-10-21 撤掉：
             // 它把"数据会不会丢"变成一件要用户记得去做的事。

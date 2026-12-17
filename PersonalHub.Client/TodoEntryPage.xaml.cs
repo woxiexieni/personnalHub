@@ -1,3 +1,4 @@
+using System.Globalization;
 using PersonalHub.Client.Controls;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
@@ -169,18 +170,40 @@ namespace PersonalHub.Client
             }
 
             int target = ParsePositive(TargetEntry.Text, 5);
-            int window = ParsePositive(WindowEntry.Text, 7);
-            if (_repeatMode == 1 && window < target)
-            {
-                StatusLabel.Text = $"窗口天数（{window}）不能小于目标次数（{target}），不然攒不满。";
-                return;
-            }
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             string ideaId = Guid.NewGuid().ToString("N");
 
             // 一次性待办落在日历选中的那天（没带过来就是今天）
             string dayKey = string.IsNullOrEmpty(Day) ? TodoDays.Today() : Day;
+
+            // 重复待办的「在几天内」不再手填：直接由截止日期推算（开始日 → 截止日，含首尾两天）。
+            // 截止日期还是今天（DatePicker 默认值 = 没改）→ 视为没设，窗口退回 max(目标, 7) 天，保证攒得满。
+            DateTime deadlineDate = DeadlinePicker.Date.Date;
+            bool hasDeadline = deadlineDate > DateTime.Today;
+            int window = 0;
+            if (_repeatMode == 1)
+            {
+                if (!hasDeadline)
+                {
+                    window = Math.Max(target, 7);
+                }
+                else
+                {
+                    string deadlineKey = deadlineDate.ToString(TodoDays.Fmt, CultureInfo.InvariantCulture);
+                    window = TodoDays.Diff(dayKey, deadlineKey) + 1;
+                    if (window < 1)
+                    {
+                        StatusLabel.Text = "截止日期早于开始日，请换一个日期。";
+                        return;
+                    }
+                    if (window < target)
+                    {
+                        StatusLabel.Text = $"从 {dayKey} 到 {deadlineKey} 只有 {window} 天，打不满 {target} 次卡 —— 把截止日期往后挪，或把目标次数调小。";
+                        return;
+                    }
+                }
+            }
 
             var idea = new LocalIdea
             {
@@ -213,9 +236,10 @@ namespace PersonalHub.Client
                     : $"{TimeField.Time.Hours:00}:{TimeField.Time.Minutes:00}",
                 ReminderOn = false,   // UI 保留，本版不实现
                 IsGoalStep = false,   // 目标小项不在本页建（它来自目标系统），录入的都是普通待办
-                Deadline = DeadlinePicker.Date == DateTime.Today && _repeatMode == 0
-                    ? 0
-                    : new DateTimeOffset(DeadlinePicker.Date).ToUnixTimeMilliseconds(),
+                // 一次性：今天=未设（靠 RoundStart 锚点）；重复：没填截止日期=0（窗口从 RoundStart + WindowDays 推）
+                Deadline = _repeatMode == 0
+                    ? (deadlineDate == DateTime.Today ? 0 : new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds())
+                    : (hasDeadline ? new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds() : 0),
                 Round = 1,
                 RoundStart = dayKey,
                 Retired = false,

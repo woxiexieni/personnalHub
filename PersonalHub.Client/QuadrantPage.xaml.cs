@@ -17,8 +17,10 @@ namespace PersonalHub.Client
     ///    这样 Ⅱ 里剩下的每一条都是最近真的在惦记的，不用每天重排一次四象限。
     ///    手工提供的是**例外通道**：长按拖走 / 拖回来。
     ///
-    /// 2. **「紧急」只认"会过期"。** 不是"今天必须做" —— 他没有老板和交付日，
-    ///    按"今天必须做"算，这一列会永远是空的，而空着又不解释就会让人以为功能坏了。
+    /// 2. **「紧急」的口径（R34 起，用户 2026-12-17 拍板）：** 设了截止日期的待办，
+    ///    到期日一到（Urgency=Today）就自动归到第一象限，不用手拖；逾期的不进一象限，
+    ///    走它自己的延期/5 步法流程；临近/远期仍按手动 Urgent/Important 摆。
+    ///    这是"渲染时分格"，不改 Idea 的 Urgent/Important 真值 —— 真值还是手动那套。
     ///
     /// 3. **已落实当天留在原位划线，跨 0 点就不再出现在格子里。**
     ///    不删数据，只是不占位置 —— 否则干完几十条之后，格子里全是历史，地图就没用了。
@@ -50,6 +52,10 @@ namespace PersonalHub.Client
         private readonly LocalRecordStore<LocalGoalStep> _goalSteps;
         private readonly RecordSyncService<LocalGoalStep> _goalStepSync;
         private readonly AiAssistService _ai;
+        private readonly TodoService _todos;
+
+        /// <summary>今日截止的待办 id，进一象限用。每次 LoadAsync 现算。</summary>
+        private HashSet<string> _todayDueIds = new();
 
         private sealed class DraftKeyResultControls
         {
@@ -109,7 +115,8 @@ namespace PersonalHub.Client
             RecordSyncService<LocalGoal> goalSync,
             LocalRecordStore<LocalGoalStep> goalSteps,
             RecordSyncService<LocalGoalStep> goalStepSync,
-            AiAssistService ai)
+            AiAssistService ai,
+            TodoService todos)
         {
             InitializeComponent();
 
@@ -120,6 +127,7 @@ namespace PersonalHub.Client
             _goalSteps = goalSteps;
             _goalStepSync = goalStepSync;
             _ai = ai;
+            _todos = todos;
 
             // 拖放的目标必须常驻挂一次：每格知道自己代表"急/重"的哪种组合，
             // 卡片拖进来就按它改这两个布尔值。重渲染不会重建格子的手势。
@@ -172,6 +180,9 @@ namespace PersonalHub.Client
                 _active = canDo
                     .Where(x => !x.Done || x.DoneAt >= todayFrom)
                     .ToList();
+
+                // R34：今日截止的待办现算一次，渲染时强制归第一象限（不改真值）
+                _todayDueIds = await _todos.GetTodayDueIdsAsync();
 
                 _plans = play.Where(x => x.PlanKind == 1 && !x.Done).ToList();
                 _done = play.Where(x => x.Done).ToList();
@@ -227,19 +238,40 @@ namespace PersonalHub.Client
         // 渲染
         // ============================================================
 
+        /// <summary>
+        /// 渲染用的象限（R34）：今日截止的待办强制落第一象限，其它仍按 Idea 的手动真值。
+        /// 注意这里只影响"摆哪一格"，不改数据库 —— 逾期/临近的归属不会被悄悄改写。
+        /// </summary>
+        private (bool urgent, bool important) RenderQuadrant(LocalIdea idea)
+        {
+            if (_todayDueIds.Contains(idea.Id)) return (true, true);
+            return (idea.Urgent, idea.Important);
+        }
+
         private void RenderAll()
         {
             // 四格共用这一个字典，所以清在这里、而且只清一次
             _actionBars.Clear();
 
+            // 先按渲染象限分组：今日截止的进第 1 格，其余各归各位，一进一出不会重复。
+            var grouped = _active
+                .Select(x => (Idea: x, Q: RenderQuadrant(x)))
+                .GroupBy(t => (t.Q.urgent, t.Q.important))
+                .ToDictionary(g => g.Key, g => g.Select(t => t.Idea));
+
+            grouped.TryGetValue((true, true), out var g1);
+            grouped.TryGetValue((false, true), out var g2);
+            grouped.TryGetValue((true, false), out var g3);
+            grouped.TryGetValue((false, false), out var g4);
+
             RenderCell(Cell1Body, Cell1Scroll, Cell1Empty, Cell1Count,
-                _active.Where(x => x.Urgent && x.Important), "还没有会过期的事");
+                g1 ?? Enumerable.Empty<LocalIdea>(), "还没有会过期的事");
             RenderCell(Cell2Body, Cell2Scroll, Cell2Empty, Cell2Count,
-                _active.Where(x => !x.Urgent && x.Important), "当前暂无内容");
+                g2 ?? Enumerable.Empty<LocalIdea>(), "当前暂无内容");
             RenderCell(Cell3Body, Cell3Scroll, Cell3Empty, Cell3Count,
-                _active.Where(x => x.Urgent && !x.Important), "当前暂无内容");
+                g3 ?? Enumerable.Empty<LocalIdea>(), "当前暂无内容");
             RenderCell(Cell4Body, Cell4Scroll, Cell4Empty, Cell4Count,
-                _active.Where(x => !x.Urgent && !x.Important), "当前暂无内容");
+                g4 ?? Enumerable.Empty<LocalIdea>(), "当前暂无内容");
 
             ApplyFold();                    // 展开状态跟着新数据走
             if (_openBand != Band.None) RenderBand();
@@ -302,13 +334,17 @@ namespace PersonalHub.Client
                 TextDecorations = done ? TextDecorations.Strikethrough : TextDecorations.None,
             };
 
+            string metaText = MetaText(idea);
+            if (_todayDueIds.Contains(idea.Id))
+                metaText = string.IsNullOrEmpty(metaText) ? "🟠 今天截止" : "🟠 今天截止 · " + metaText;
             var meta = new Label
             {
-                Text = MetaText(idea),
+                Text = metaText,
                 FontSize = 10,
-                // 有成果时这一行是可点的：格子里最窄，再放一个按钮会把标题压成一列字，
-                // 所以把「去成果」挂在它身上 —— 看见"有成果"三个字就会想去点。
-                TextColor = hasArtifact ? LinkBlue : Faint,
+                // 有成果时这一行可点（挂「去成果」）；今日截止优先用橙色提醒为什么它在一象限。
+                TextColor = _todayDueIds.Contains(idea.Id)
+                    ? Color.FromArgb("#C8791A")
+                    : (hasArtifact ? LinkBlue : Faint),
             };
 
             if (hasArtifact)
@@ -498,6 +534,14 @@ namespace PersonalHub.Client
 
             var idea = _active.FirstOrDefault(x => x.Id == id);
             if (idea is null) return;
+
+            // R34：今日截止的被强制固定在一象限，拖走也会被渲染拉回 ——
+            // 与其让人困惑"拖了没反应"，不如直接说明。逾期/临近的照常可拖。
+            if (_todayDueIds.Contains(idea.Id) && !(urgent && important))
+            {
+                ShowStatus("这条今天截止，固定在一象限；明天自动解除。");
+                return;
+            }
 
             if (idea.Urgent == urgent && idea.Important == important) return;
 

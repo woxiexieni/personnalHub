@@ -41,6 +41,26 @@ namespace PersonalHub.Client.Services
     }
 
     /// <summary>
+    /// 截止紧急度四档（用户 2026-12-17 拍板）：全从 due_date 现算，不落库、不用手填。
+    /// 逾期走日历的延期流程，不进一象限；今日截止才进一象限。
+    /// </summary>
+    public enum DueUrgency
+    {
+        Later,    // 🟢 3 天以后
+        Soon,     // 🟡 1~3 天内
+        Today,    // 🟠 今日截止
+        Overdue,  // 🔴 逾期
+    }
+
+    /// <summary>一条"设了截止日期的待办"及其算出来的紧急度。渲染用组合，不落库。</summary>
+    public sealed record DueReminder(
+        LocalIdea Idea,
+        string DueKey,        // 到期日 yyyy-MM-dd
+        DueUrgency Urgency,
+        int DaysLeft,         // 距到期天数：0=今天，-N=逾期N天，正数=还有N天
+        string StatusText);   // "已逾期 3 天"/"今天截止"/"还有 2 天"/"还有 8 天"
+
+    /// <summary>
     /// 日历待办页显示的一张卡：想法本体 + 规则 + 算出来的进度 / 状态。
     /// 不是数据库表，是渲染用的组合。
     /// </summary>
@@ -59,8 +79,15 @@ namespace PersonalHub.Client.Services
         /// <summary>一次性待办是否已落实（= idea.Done）。重复待办这个恒 false，看 Achieved。</summary>
         public bool Done => Idea.Done;
 
-        /// <summary>今天是否已打卡（重复待办用）。打卡永远是"今天"这个动作，与选中的日历日期无关。</summary>
-        public bool CheckedToday { get; init; }
+        /// <summary>
+        /// 正在渲染的这一天是否已打卡（重复待办用）。
+        /// 关键：按 build 时传入的 dayKey 判断，而不是系统今天 —— 否则打完今天的卡，
+        /// 日历上点未来任意一天，那天的卡也会错误地显示"✓已打卡"。
+        /// </summary>
+        public bool CheckedOnDay { get; init; }
+
+        /// <summary>这张卡渲染的是哪天（yyyy-MM-dd）。逾期天数按它算。</summary>
+        public string CardDay { get; init; } = string.Empty;
 
         /// <summary>本轮是否已收口（达标结束 / 放弃）。收口后不再铺卡。</summary>
         public bool RetiredCard => Rule?.Retired ?? false;
@@ -76,6 +103,15 @@ namespace PersonalHub.Client.Services
 
         /// <summary>窗口已过、本轮没达标、又没收口 → 逾期，停在"未处理"等 5 步法。</summary>
         public bool Overdue { get; init; }
+
+        /// <summary>
+        /// 逾期/延期天数：渲染日 减 到期日。一次性待办按 Deadline，重复待办按窗口末日。
+        /// 0 = 没逾期。UI 上显示"延期 N 天"。
+        /// </summary>
+        public int OverdueDays { get; init; }
+
+        /// <summary>到期日的短标签，如"12-13"。没设到期日则空。</summary>
+        public string DueLabel { get; init; } = string.Empty;
 
         public string DayTime => Rule?.DayTime ?? string.Empty;
         public string Reward => Rule?.Reward ?? string.Empty;
@@ -95,9 +131,16 @@ namespace PersonalHub.Client.Services
         {
             get
             {
-                if (!IsRepeat) return Done ? "已落实" : "待办";
+                if (!IsRepeat)
+                {
+                    if (Done) return "已落实";
+                    // 一次性待办过了截止日还没落实 → 明确报出"延期 N 天 · 原定 MM-dd"
+                    if (OverdueDays > 0)
+                        return $"延期 {OverdueDays} 天 · 原定 {DueLabel}";
+                    return "待办";
+                }
                 if (Achieved) return $"{ProgressDone}/{ProgressTarget} · 已达标";
-                if (Overdue) return $"{ProgressDone}/{ProgressTarget} · 已逾期";
+                if (Overdue) return $"{ProgressDone}/{ProgressTarget} · 逾期 {OverdueDays} 天";
                 return $"{ProgressDone}/{ProgressTarget} · {Rule!.WindowDays}天内";
             }
         }
@@ -206,15 +249,22 @@ namespace PersonalHub.Client.Services
         public static string WindowEnd(LocalTodoRule rule)
             => TodoDays.AddDays(rule.RoundStart, Math.Max(0, rule.WindowDays - 1));
 
-        /// <summary>这条规则某天该不该铺卡。</summary>
-        public static bool IsDueOn(LocalTodoRule rule, string dayKey)
+        /// <summary>
+        /// 这条规则某天该不该铺卡。
+        /// 一次性待办的"延期持续显示"：从该做那天起到今天之间、只要还没落实就一直铺，
+        /// 这样过了截止日的待办不会从待办里消失（用户报的 bug：四象限里看得到、日历待办里找不到）。
+        /// 落实之后立刻退回"只在锚点日显示"，不铺到未来。
+        /// </summary>
+        public static bool IsDueOn(LocalTodoRule rule, string dayKey, bool done = false)
         {
             if (rule.Retired) return false;
             if (rule.RepeatMode == 0)
             {
-                // 一次性：有截止日就铺在截止日，否则铺在创建日（今天记的今天就该干）
                 string anchor = rule.Deadline > 0 ? TodoDays.ToKey(rule.Deadline) : rule.RoundStart;
-                return dayKey == anchor;
+                if (dayKey == anchor) return true;                       // 到期当天：无论落实与否都留痕
+                if (dayKey == TodoDays.Today() && !done &&
+                    string.CompareOrdinal(anchor, dayKey) < 0) return true; // 延期：今天继续铺，直到落实
+                return false;
             }
             return TodoDays.InRange(dayKey, rule.RoundStart, WindowEnd(rule));
         }
@@ -305,12 +355,23 @@ namespace PersonalHub.Client.Services
             await SaveRuleAsync(rule).ConfigureAwait(false);
         }
 
-        /// <summary>5 步法④改期：把本轮窗口起始日挪到新日期，进度保留（打过的卡还算）。</summary>
-        public async Task RescheduleAsync(string ideaId, string newStartDay)
+        /// <summary>
+        /// 5 步法④改期：重复待办挪本轮窗口起始日、进度保留；一次性待办直接改截止日。
+        /// 两种都用同一个 newDayKey，区别只在写哪个字段 —— IsDueOn 对一次性读 Deadline，
+        /// 只改 RoundStart 会"改了没反应"。
+        /// </summary>
+        public async Task RescheduleAsync(string ideaId, string newDayKey)
         {
             var rule = await GetRuleAsync(ideaId).ConfigureAwait(false);
             if (rule is null) return;
-            rule.RoundStart = newStartDay;
+            if (rule.RepeatMode == 0)
+            {
+                var dayOffset = TodoDays.Parse(newDayKey);
+                rule.Deadline = new DateTimeOffset(dayOffset.Year, dayOffset.Month, dayOffset.Day,
+                    0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
+            }
+            else
+                rule.RoundStart = newDayKey;
             rule.Retired = false;
             await SaveRuleAsync(rule).ConfigureAwait(false);
         }
@@ -342,7 +403,7 @@ namespace PersonalHub.Client.Services
             {
                 rules.TryGetValue(idea.Id, out var rule);
                 var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
-                if (!IsDueOn(r, dayKey)) continue;
+                if (!IsDueOn(r, dayKey, idea.Done)) continue;
                 result.Add(BuildCard(idea, r, checkins, dayKey));
             }
 
@@ -408,6 +469,90 @@ namespace PersonalHub.Client.Services
             return days;
         }
 
+        // ============================================================
+        // 截止紧急度（R34，用户 2026-12-17 拍板）
+        // 全从 due_date 现算，不落库。四象限「今日截止自动进一象限」和日历「截止提醒区」
+        // 共用这一套口径，避免两处各算一遍又对不上。
+        // ============================================================
+
+        /// <summary>
+        /// 一条规则/想法的到期日（yyyy-MM-dd）。口径跟 IsDueOn / BuildCard 完全一致：
+        /// 一次性 = Deadline&gt;0 用它，否则退回 RoundStart 锚点（"选今天"时 Deadline 存的是 0）；
+        /// 重复 = 窗口末日。没设到期日（锚点也空）返回空串。
+        /// </summary>
+        public static string DueKeyOf(LocalTodoRule rule, LocalIdea idea)
+        {
+            if (rule.RepeatMode == 0)
+            {
+                if (rule.Deadline > 0) return TodoDays.ToKey(rule.Deadline);
+                if (!string.IsNullOrEmpty(rule.RoundStart)) return rule.RoundStart;
+                // 规则行不存在时 DefaultRule 会把 RoundStart 填成创建日，这里兜底保持一致
+                if (idea.CreatedAt > 0) return TodoDays.ToKey(idea.CreatedAt);
+                return string.Empty;
+            }
+            return WindowEnd(rule);
+        }
+
+        /// <summary>按到期日算四档 + 文案。daysLeft = dueKey - 今天（负数=逾期）。</summary>
+        public static (DueUrgency Urgency, int DaysLeft, string StatusText) EvaluateDue(string dueKey, string today)
+        {
+            int daysLeft = TodoDays.Diff(today, dueKey);
+            var urgency = daysLeft < 0 ? DueUrgency.Overdue
+                : daysLeft == 0 ? DueUrgency.Today
+                : daysLeft <= 3 ? DueUrgency.Soon
+                : DueUrgency.Later;
+            string status = daysLeft < 0 ? $"已逾期 {-daysLeft} 天"
+                : daysLeft == 0 ? "今天截止"
+                : $"还有 {daysLeft} 天";
+            return (urgency, daysLeft, status);
+        }
+
+        /// <summary>
+        /// 所有"设了截止日期、还没收口、还没落实"的待办，按紧急度从高到低。
+        /// 供日历页「截止提醒」区用。逾期也返回（红色，走延期流程），今日截止也返回。
+        /// 注意：一次性待办即使没显式设 Deadline，也有 RoundStart 锚点 —— 那本来就是它的到期日。
+        /// </summary>
+        public async Task<List<DueReminder>> GetDueRemindersAsync()
+        {
+            var (ideas, rules, _) = await LoadAllAsync().ConfigureAwait(false);
+            string today = TodoDays.Today();
+            var result = new List<DueReminder>();
+
+            foreach (var idea in ideas.Values)
+            {
+                if (idea.Done) continue;
+                rules.TryGetValue(idea.Id, out var rule);
+                var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
+                if (r.Retired) continue;
+
+                string due = DueKeyOf(r, idea);
+                if (string.IsNullOrEmpty(due)) continue;
+
+                var (urgency, daysLeft, status) = EvaluateDue(due, today);
+                result.Add(new DueReminder(idea, due, urgency, daysLeft, status));
+            }
+
+            // 逾期→今日→临近→远期；同档内到期日近的在前
+            return result
+                .OrderByDescending(x => (int)x.Urgency)
+                .ThenBy(x => x.DueKey, StringComparer.Ordinal)
+                .ThenByDescending(x => x.Idea.CreatedAt)
+                .ToList();
+        }
+
+        /// <summary>
+        /// 今日截止的待办 id（仅 Urgency=Today）—— 四象限页据此把它们强制归到第一象限。
+        /// 逾期的不在这里（走它自己的延期/5 步法流程）。
+        /// </summary>
+        public async Task<HashSet<string>> GetTodayDueIdsAsync()
+        {
+            var reminders = await GetDueRemindersAsync().ConfigureAwait(false);
+            return reminders
+                .Where(x => x.Urgency == DueUrgency.Today)
+                .Select(x => x.Idea.Id)
+                .ToHashSet();
+        }
+
         /// <summary>全部待办（录入页库列表 / "已落实"用）。</summary>
         public async Task<List<TodoCard>> GetAllCardsAsync(bool includeDone = false)
         {
@@ -429,6 +574,16 @@ namespace PersonalHub.Client.Services
         private static bool ruleIsRepeat(Dictionary<string, LocalTodoRule> rules, string ideaId)
             => rules.TryGetValue(ideaId, out var r) && r.RepeatMode == 1;
 
+        /// <summary>按想法 id 取一张卡（详情页用；按今天算进度/逾期）。找不到返回 null。</summary>
+        public async Task<TodoCard?> GetCardAsync(string ideaId)
+        {
+            var (ideas, rules, checkins) = await LoadAllAsync().ConfigureAwait(false);
+            if (!ideas.TryGetValue(ideaId, out var idea)) return null;
+            rules.TryGetValue(ideaId, out var rule);
+            var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
+            return BuildCard(idea, r, checkins, TodoDays.Today());
+        }
+
         private static TodoCard BuildCard(
             LocalIdea idea,
             LocalTodoRule rule,
@@ -437,11 +592,36 @@ namespace PersonalHub.Client.Services
         {
             var list = checkins.TryGetValue((idea.Id, rule.Round), out var c) ? c : new List<LocalTodoCheckin>();
             int done = list.Count;
-            string today = TodoDays.Today();
-            bool checkedToday = list.Any(x => x.CheckDay == today);
             bool achieved = rule.RepeatMode == 1 && rule.TargetDays > 0 && done >= rule.TargetDays;
-            bool overdue = rule.RepeatMode == 1 && !rule.Retired && !achieved &&
-                           string.CompareOrdinal(WindowEnd(rule), dayKey) < 0;
+
+            // 修复"打完今天，未来每一天都显示已打卡"：打卡状态按正在渲染的这一天算，
+            // 不是拿系统今天去套所有日期。
+            bool checkedOnDay = list.Any(x => x.CheckDay == dayKey);
+
+            // 逾期 / 延期天数：一次性按截止锚点，重复按窗口末日；都按 dayKey 算。
+            bool overdue = false;
+            int overdueDays = 0;
+            string dueLabel = string.Empty;
+            if (rule.RepeatMode == 0)
+            {
+                string anchor = rule.Deadline > 0 ? TodoDays.ToKey(rule.Deadline) : rule.RoundStart;
+                dueLabel = TodoDays.Parse(anchor).ToString("MM-dd");
+                if (!idea.Done && string.CompareOrdinal(anchor, dayKey) < 0)
+                {
+                    overdue = true;
+                    overdueDays = TodoDays.Diff(anchor, dayKey);
+                }
+            }
+            else
+            {
+                string windowEnd = WindowEnd(rule);
+                dueLabel = TodoDays.Parse(windowEnd).ToString("MM-dd");
+                if (!rule.Retired && !achieved && string.CompareOrdinal(windowEnd, dayKey) < 0)
+                {
+                    overdue = true;
+                    overdueDays = TodoDays.Diff(windowEnd, dayKey);
+                }
+            }
 
             // "16✓ 17✓ 18✓"：哪几天打了卡，一眼可见 —— 进度条背后的证据
             string checksText = rule.RepeatMode == 1 && list.Count > 0
@@ -453,10 +633,13 @@ namespace PersonalHub.Client.Services
             {
                 Idea = idea,
                 Rule = rule,
-                CheckedToday = checkedToday,
+                CheckedOnDay = checkedOnDay,
+                CardDay = dayKey,
+                Overdue = overdue,
+                OverdueDays = overdueDays,
+                DueLabel = dueLabel,
                 ProgressDone = done,
                 ProgressTarget = rule.RepeatMode == 1 ? rule.TargetDays : 0,
-                Overdue = overdue,
                 TodayChecksText = checksText,
             };
         }

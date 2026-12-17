@@ -5,11 +5,15 @@ using PersonalHub.Client.Services;
 namespace PersonalHub.Client
 {
     /// <summary>
-    /// R32 日历/待办主界面。
+    /// R33 日历/待办主界面（照手机自带日历重做，用户 2026-12-17 拍板）。
     ///
-    /// 两个视图（日历 / 待办清单）读的是同一批数据：PlanKind==0 的想法 + todo_rules/todo_checkins。
-    /// 月历格子里的"小点"来自 TodoService.GetPendingDaysAsync —— 有未落实待办的那天才画。
-    /// 所有写操作都收敛到 TodoService，两个视图只同步"完成"这一个真值（idea.Done）。
+    /// 布局：上面固定月历（左右滑切月），下面可跟手拖拽的待办面板（拖手柄上下移动，
+    /// 停在任意高度，盖住部分日历）。两个手势彻底分开：
+    ///   - 左右滑只挂在日期格上，用 Pan 自己判"水平位移占优"才切月 —— 不再用 Swipe + Tap 抢触摸。
+    ///   - 上下拖只挂在面板手柄 SheetHead 上，列表区是独立 ScrollView，两者不打架。
+    ///
+    /// 视图转换 ☰ 直接跳独立的「计划行动」四象限页（QuadrantPage），这里不再内嵌四象限 ——
+    /// 同一批待办在两个地方两种样子，只会让人怀疑哪个才算数。
     ///
     /// MAUI 陷阱（都有意为之，别改回去）：
     ///   - Border 没有 CornerRadius / CommandParameter → 圆角走 StrokeShape，参数走闭包捕获。
@@ -21,20 +25,37 @@ namespace PersonalHub.Client
     {
         private static readonly Color Ink = Color.FromArgb("#2C2C2A");
         private static readonly Color Muted = Color.FromArgb("#888780");
-        private static readonly Color CardStroke = Color.FromArgb("#E3E0D8");
         private static readonly Color LinkBlue = Color.FromArgb("#185FA5");
         private static readonly Color GoalRed = Color.FromArgb("#A32D2D");
         private static readonly Color BlueBar = Color.FromArgb("#6B9AD2");
         private static readonly Color RedBar = Color.FromArgb("#C25E5E");
         private static readonly Color TrackGray = Color.FromArgb("#E6E3DA");
         private static readonly Color DotGreen = Color.FromArgb("#4A8F3C");
+        // 截止提醒四档色（用户 2026-12-17 拍板）：红/橙/黄/绿
+        private static readonly Color DueOverdue = Color.FromArgb("#A32D2D");
+        private static readonly Color DueToday = Color.FromArgb("#C8791A");
+        private static readonly Color DueSoon = Color.FromArgb("#B5892F");
+        private static readonly Color DueLater = Color.FromArgb("#4A8F3C");
+
+        // 面板露出高度（收起态）：手柄 + 标题 + 一点点卡片，够看出"下面有待办"
+        private const double SheetPeek = 150;
+        // 切月的手势阈值：水平位移超过它、且明显大于垂直位移才算切月
+        private const double SwipeThreshold = 45;
 
         private readonly TodoService _todos;
         private DateTime _cursorMonth;          // 当前显示的月份（1 号）
         private string _selectedDay = string.Empty;
         private HashSet<string> _pendingDays = new();
-        private bool _listMode;
         private bool _loading;
+
+        // 面板拖拽状态
+        private double _sheetMaxY;              // 收起态 TranslationY（= 舞台高 - SheetPeek）
+        private double _sheetGrabY;             // 手指按下时面板的 TranslationY
+        private bool _sheetLaidOut;
+
+        // 切月手势状态（每个日期格各有一套，用字典按 sender 存起点，避免多指串味）
+        private readonly Dictionary<View, double> _panStartX = new();
+        private readonly HashSet<View> _panHandled = new();
 
         public CalendarTodoPage(TodoService todos)
         {
@@ -46,14 +67,16 @@ namespace PersonalHub.Client
             _selectedDay = TodoDays.Today();
 
             BuildWeekHeader();
-            AttachSwipe();
-            // 初始：日历视图 → 视图转换按钮深色（切到四象限后变蓝）
-            ViewToggleBtn.TextColor = Color.FromArgb("#2C2C2A");
+            AttachSheetDrag();
+
+            // 舞台高度出来后定位面板（构造时 Height=0，必须等布局）
+            Stage.SizeChanged += (_, _) => InitSheetPosition();
         }
 
         protected override async void OnAppearing()
         {
             base.OnAppearing();
+            InitSheetPosition();
             await LoadAsync();
         }
 
@@ -77,37 +100,87 @@ namespace PersonalHub.Client
             }
         }
 
-        // 左右滑换月：手势挂在月历容器上（纵向 ScrollView 与横向 Swipe 不冲突）
-        private void AttachSwipe()
+        // ============================================================
+        // 面板拖拽（跟手，停在任意高度）
+        // ============================================================
+
+        private void InitSheetPosition()
         {
-            // 没有背景的 Grid 在 Android 上不接触摸；透明色不会像透明 BoxView 那样渲染成黑块。
-            MonthGrid.BackgroundColor = Colors.Transparent;
-            if (MonthGrid.GestureRecognizers.Count == 0)
-                AttachMonthSwipes(MonthGrid);
+            if (_sheetLaidOut || Stage.Height <= 0) return;
+            _sheetMaxY = Math.Max(0, Stage.Height - SheetPeek);
+            Sheet.TranslationY = _sheetMaxY;   // 初始收起：只露出手柄 + 标题
+            _sheetLaidOut = true;
         }
 
-        /// <summary>
-        /// 同一个左右滑要同时挂在容器和每个日期格上。
-        /// 只挂容器时，格子（Border 自带透明背景）会先把触摸消费掉，Swipe 到不了父 Grid —— 这就是"滑了没反应"。
-        /// </summary>
-        private void AttachMonthSwipes(View view)
+        private void AttachSheetDrag()
         {
-            var left = new SwipeGestureRecognizer { Direction = SwipeDirection.Left };
-            left.Swiped += (_, _) => OnSwipeMonth(1);
-            var right = new SwipeGestureRecognizer { Direction = SwipeDirection.Right };
-            right.Swiped += (_, _) => OnSwipeMonth(-1);
-            view.GestureRecognizers.Add(left);
-            view.GestureRecognizers.Add(right);
+            // 只挂手柄区：列表区有自己的 ScrollView，挂上去会两个手势抢同一个上下滑动。
+            var pan = new PanGestureRecognizer();
+            pan.PanUpdated += (_, e) =>
+            {
+                switch (e.StatusType)
+                {
+                    case GestureStatus.Started:
+                        _sheetGrabY = Sheet.TranslationY;
+                        break;
+                    case GestureStatus.Running:
+                        double y = _sheetGrabY + e.TotalY;
+                        Sheet.TranslationY = Math.Clamp(y, 0, _sheetMaxY);
+                        break;
+                    case GestureStatus.Completed:
+                    case GestureStatus.Canceled:
+                        // 跟手：停在哪就在哪，不吸附到档位（用户选的"跟手拖拽"）。
+                        break;
+                }
+            };
+            SheetHead.GestureRecognizers.Add(pan);
+        }
+
+        // ============================================================
+        // 切月手势（Pan 自己判方向，不用 Swipe）
+        // ============================================================
+
+        /// <summary>
+        /// 左右滑挂在每个日期格上：MAUI 里子 View 会先消费触摸，滑不到父容器，
+        /// 所以不能只挂 MonthGrid。Pan 靠 TotalX/TotalY 自己判方向，只有水平占优才切月。
+        /// </summary>
+        private void AttachMonthPan(View view)
+        {
+            var pan = new PanGestureRecognizer();
+            pan.PanUpdated += (_, e) =>
+            {
+                switch (e.StatusType)
+                {
+                    case GestureStatus.Started:
+                        _panStartX[view] = 0;
+                        _panHandled.Remove(view);
+                        break;
+
+                    case GestureStatus.Running:
+                    case GestureStatus.Completed:
+                        if (_panHandled.Contains(view)) return;
+                        if (Math.Abs(e.TotalX) < SwipeThreshold) return;
+                        // 水平位移要明显大于垂直位移，避免斜着点日期被当成切月
+                        if (Math.Abs(e.TotalX) < Math.Abs(e.TotalY) * 1.4) return;
+                        _panHandled.Add(view);
+                        OnSwipeMonth(e.TotalX < 0 ? 1 : -1);
+                        break;
+
+                    case GestureStatus.Canceled:
+                        _panHandled.Remove(view);
+                        break;
+                }
+            };
+            view.GestureRecognizers.Add(pan);
         }
 
         private async void OnSwipeMonth(int delta)
         {
             _cursorMonth = _cursorMonth.AddMonths(delta);
-            // 先改标题：加载被 _loading 吞掉时也能立刻看到月份变了。
+            // 先改标题：加载被 _loading 吞掉时也能立刻看到月份变了
             MonthTitle.Text = $"{_cursorMonth.Year}年{_cursorMonth.Month}月";
             WeekLabel.Text = $"第{LunarCalendar.WeekOfYear(_cursorMonth)}周";
             await LoadAsync();
-            StatusLabel.Text = delta > 0 ? "下月 →" : "← 上月";
         }
 
         // ============================================================
@@ -126,19 +199,10 @@ namespace PersonalHub.Client
                 _pendingDays = await _todos.GetPendingDaysAsync(first, last);
 
                 MonthTitle.Text = $"{_cursorMonth.Year}年{_cursorMonth.Month}月";
-                // 第N周：取当月 1 号所在 ISO 周（照截图"第51周"的口径）
                 WeekLabel.Text = $"第{LunarCalendar.WeekOfYear(_cursorMonth)}周";
                 RenderMonth(days);
                 await RenderSelectedDayAsync();
-
-                var overdue = await _todos.GetOverdueCardsAsync();
-                // 提示行只留"操作反馈"：没事的时候空着。
-                // 常驻那句"左右滑换月…"压在卡片上，读起来像没清干净的多余小字。
-                StatusLabel.Text = overdue.Count > 0
-                    ? $"{overdue.Count} 项逾期未处理 · 去「计划行动」处理。"
-                    : string.Empty;
-
-                if (_listMode) await RenderListAsync();
+                await RenderDueRemindersAsync();
             }
             catch (Exception ex)
             {
@@ -167,9 +231,6 @@ namespace PersonalHub.Client
 
             string todayKey = TodoDays.Today();
 
-            // 月初空位不铺任何 View：Grid  cells 留空就能排版。
-            // 以前铺了 BoxView(Color=Transparent)，Android 上会渲染成黑块，
-            // 就是截图里 12 月 1 日前那两格黑框。
             for (int d = 1; d <= daysInMonth; d++)
             {
                 string key = new DateTime(_cursorMonth.Year, _cursorMonth.Month, d).ToString(TodoDays.Fmt);
@@ -187,12 +248,11 @@ namespace PersonalHub.Client
 
         private View BuildDayCell(int day, string key, bool isToday, bool isSelected, bool hasPending)
         {
-            // 捕获 key 到闭包，不用 CommandParameter —— Border/手势的 sender 归属版本间有差异（记忆里的坑）
             string captured = key;
             var cellDate = TodoDays.Parse(key);
             var date = new DateTime(cellDate.Year, cellDate.Month, cellDate.Day);
 
-            // 今天的数字外面套绿色实心圆（照截图）：用 Grid 叠一层圆底
+            // 今天的数字外面套绿色实心圆
             var numberHost = new Grid { WidthRequest = 34, HeightRequest = 34, HorizontalOptions = LayoutOptions.Center };
             if (isToday)
             {
@@ -232,7 +292,6 @@ namespace PersonalHub.Client
             };
             numberHost.Children.Add(dayLabel);
 
-            // 农历/节气/节日小字（照截图"廿三/冬至/平安夜"）
             string small = LunarCalendar.SmallLabel(date);
             bool highlight = small is "冬至" or "圣诞节" or "元旦" or "春节" or "国庆节";
             var smallLabel = new Label
@@ -253,7 +312,6 @@ namespace PersonalHub.Client
             stack.Children.Add(numberHost);
             stack.Children.Add(smallLabel);
 
-            // 有 pending 的小绿点（贴在小字下方，占位保持高度一致）
             if (hasPending)
                 stack.Children.Add(new BoxView
                 {
@@ -272,8 +330,8 @@ namespace PersonalHub.Client
             {
                 Command = new Command(() => OnDayTapped(captured)),
             });
-            // 日期格自己也要认左右滑：父 Grid 收不到被格子消费的触摸。
-            AttachMonthSwipes(frame);
+            // 切月 Pan 也挂格子：父 Grid 收不到被格子消费的触摸。
+            AttachMonthPan(frame);
             frame.Content = stack;
             return frame;
         }
@@ -281,7 +339,6 @@ namespace PersonalHub.Client
         private async void OnDayTapped(string key)
         {
             _selectedDay = key;
-            // 跨月点日期时把游标挪过去
             var d = TodoDays.Parse(key);
             if (d.Year != _cursorMonth.Year || d.Month != _cursorMonth.Month)
                 _cursorMonth = new DateTime(d.Year, d.Month, 1, 0, 0, 0, DateTimeKind.Utc);
@@ -289,7 +346,7 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
-        // 导航 / 视图切换（月份靠滑动，视图靠底部按钮）
+        // 导航
         // ============================================================
 
         private async void OnBack(object? sender, EventArgs e)
@@ -298,7 +355,6 @@ namespace PersonalHub.Client
                 await Shell.Current.GoToAsync("..");
         }
 
-        // 右上角 ⋮：回今天（点它 > 选"回到今天"），避免再放月份按钮
         private async void OnTopMore(object? sender, EventArgs e)
         {
             string? choice = await DisplayActionSheet("日历", "取消", null, "回到今天");
@@ -309,23 +365,14 @@ namespace PersonalHub.Client
             await LoadAsync();
         }
 
-        /// <summary>
-        /// 底部 ☰：直接打开独立的「计划行动」四象限页。
-        /// 页内那套四象限连日历头一起撤掉了 —— 两套四象限长得不一样，
-        /// 同一批待办在两个地方两种样子，只会让人怀疑哪个才算数。
-        /// </summary>
         private async void OnToggleView(object? sender, EventArgs e)
         {
             await Shell.Current.GoToAsync(RecordCatalog.QuadrantRoute);
         }
 
-        private void SwitchView(bool list)
+        private async void OnAddTodo(object? sender, EventArgs e)
         {
-            _listMode = list;
-            CalendarScroll.IsVisible = !list;
-            ListScroll.IsVisible = list;
-            // 视图转换按钮随当前视图变色：日历=深色，四象限=蓝色，给用户一个当前在哪的提示
-            ViewToggleBtn.TextColor = list ? LinkBlue : Color.FromArgb("#2C2C2A");
+            await Shell.Current.GoToAsync($"{RecordCatalog.TodoEntryRoute}?day={Uri.EscapeDataString(_selectedDay)}");
         }
 
         // ============================================================
@@ -341,107 +388,113 @@ namespace PersonalHub.Client
             SelectedDayLabel.Text = (_selectedDay == TodoDays.Today() ? "今天 " : string.Empty) + TodoDays.ToLabel(_selectedDay);
             SelectedLunarLabel.Text = LunarCalendar.FullLabel(date);
 
+            DaySectionTitle.Text = (_selectedDay == TodoDays.Today() ? "今日待办" : "当日待办");
             DayEmpty.IsVisible = cards.Count == 0;
             foreach (var card in cards)
                 DayCardList.Children.Add(BuildCard(card));
         }
 
-        private bool _checkinsExpanded;   // Ⅲ象限那组打卡是否展开
-
-        private async Task RenderListAsync()
+        /// <summary>
+        /// 截止提醒区：所有设了截止日期、还没收口的待办，四档紧急度现算、从高到低排。
+        /// 跟"选中哪天"无关 —— 这是集中看"哪些要到了"的地方，跟上面的当日待办互补。
+        /// </summary>
+        private async Task RenderDueRemindersAsync()
         {
-            var overdue = await _todos.GetOverdueCardsAsync();
-            OverdueSection.IsVisible = overdue.Count > 0;
-            OverdueList.Children.Clear();
-            foreach (var card in overdue)
-                OverdueList.Children.Add(BuildCard(card, inOverdue: true));
-
-            // 全部待办按 Urgent/Important 分四格，与独立四象限页同一批 LocalIdea（Kind=3/PlanKind=0）
-            var all = await _todos.GetAllCardsAsync();
-            var active = all.Where(c => !c.Done && !c.RetiredCard).ToList();
-
-            foreach (var list in new[] { Quad1List, Quad2List, Quad3List, Quad4List })
-                list.Children.Clear();
-
-            foreach (var card in active)
-            {
-                var (u, i) = (card.Idea.Urgent, card.Idea.Important);
-                var target = u && i ? Quad1List : (!u && i ? Quad2List : (u && !i ? Quad3List : Quad4List));
-
-                // Ⅲ象限：重复打卡折叠成一组，不平铺（用户拍板，防象限塞满）
-                if (u && !i && card.IsRepeat)
-                    continue; // 统一在下面折叠区渲染
-
-                target.Children.Add(BuildCard(card));
-            }
-
-            RenderCheckinGroup(active.Where(c => c.Idea.Urgent && !c.Idea.Important && c.IsRepeat).ToList());
-
-            // 挂落点：拖到格子上改 Urgent/Important（复用独立四象限页的原生拖放模式）
-            AttachDrop(Quad1, true, true);
-            AttachDrop(Quad2, false, true);
-            AttachDrop(Quad3, true, false);
-            AttachDrop(Quad4, false, false);
+            DueList.Children.Clear();
+            var reminders = await _todos.GetDueRemindersAsync();
+            DueCountLabel.Text = reminders.Count > 0 ? $"{reminders.Count} 条" : string.Empty;
+            DueEmpty.IsVisible = reminders.Count == 0;
+            foreach (var r in reminders)
+                DueList.Children.Add(BuildDueCard(r));
         }
 
-        /// <summary>Ⅲ象限的打卡组：一行标题 + 展开后逐张带进度条的卡。</summary>
-        private void RenderCheckinGroup(List<TodoCard> checkins)
+        private View BuildDueCard(DueReminder r)
         {
-            Quad3List.Children.Clear();
-            if (checkins.Count == 0) return;
-
-            int totalDone = checkins.Sum(c => c.ProgressDone);
-            int totalTarget = checkins.Sum(c => c.ProgressTarget);
-            Quad3List.Children.Add(MakeCheckinHead(checkins, totalDone, totalTarget));
-            if (_checkinsExpanded)
-                foreach (var c in checkins) Quad3List.Children.Add(BuildCard(c));
-        }
-
-        private Button MakeCheckinHead(List<TodoCard> checkins, int totalDone, int totalTarget)
-        {
-            var head = new Button
+            Color accent = r.Urgency switch
             {
-                Text = $"今日打卡 {checkins.Count} 项 ({totalDone}/{totalTarget}) {(_checkinsExpanded ? "▾" : "▸")}",
-                FontSize = 12,
-                HeightRequest = 30,
-                Padding = new Thickness(10, 0),
-                CornerRadius = 15,
-                BackgroundColor = Color.FromArgb("#F1EFE8"),
-                TextColor = Ink,
-                HorizontalOptions = LayoutOptions.Fill,
+                DueUrgency.Overdue => DueOverdue,
+                DueUrgency.Today => DueToday,
+                DueUrgency.Soon => DueSoon,
+                _ => DueLater,
             };
-            head.Clicked += (_, _) =>
+            string dot = r.Urgency switch
             {
-                _checkinsExpanded = !_checkinsExpanded;
-                RenderCheckinGroup(checkins);
+                DueUrgency.Overdue => "🔴",
+                DueUrgency.Today => "🟠",
+                DueUrgency.Soon => "🟡",
+                _ => "🟢",
             };
-            return head;
-        }
 
-        private void AttachDrop(View cell, bool urgent, bool important)
-        {
-            var drop = new DropGestureRecognizer { AllowDrop = true };
-            drop.DragOver += (_, e) => e.AcceptedOperation = DataPackageOperation.Copy;
-            drop.Drop += async (_, e) =>
+            var cardBorder = new Border
             {
-                try
+                BackgroundColor = Color.FromArgb("#F7F6F1"),
+                Stroke = r.Urgency == DueUrgency.Overdue ? Color.FromArgb("#E7C9C9") : Color.FromArgb("#EFEDE5"),
+                StrokeThickness = 1,
+                Padding = new Thickness(12, 9),
+            };
+            cardBorder.StrokeShape = new RoundRectangle { CornerRadius = 10 };
+
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
                 {
-                    if (e.Data?.Properties is null ||
-                        !e.Data.Properties.TryGetValue("ideaId", out object? v) ||
-                        v is not string id) return;
-                    await _todos.MoveToQuadrantAsync(id, urgent, important);
-                    StatusLabel.Text = $"已移到「{QuadrantName(urgent, important)}」";
-                    await LoadAsync();
-                }
-                catch (Exception ex) { StatusLabel.Text = "移动失败：" + ex.Message; }
+                    new ColumnDefinition(18),                 // 色点
+                    new ColumnDefinition(GridLength.Star),    // 正文 + 副行
+                    new ColumnDefinition(GridLength.Auto),    // 距到期
+                },
+                ColumnSpacing = 8,
             };
-            cell.GestureRecognizers.Add(drop);
+
+            var dotLabel = new Label { Text = dot, FontSize = 12, VerticalOptions = LayoutOptions.Center };
+            Grid.SetColumn(dotLabel, 0);
+            grid.Children.Add(dotLabel);
+
+            var stack = new VerticalStackLayout { Spacing = 3 };
+            var captured = r;
+            var text = new Label
+            {
+                Text = r.Idea.Text,
+                FontSize = 13,
+                TextColor = r.Idea.Done ? Muted : Ink,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+            text.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await OnOpenDetailAsync(captured.Idea.Id)),
+            });
+            stack.Children.Add(text);
+            stack.Children.Add(new Label
+            {
+                Text = $"截止 {r.DueKey}",
+                FontSize = 10,
+                TextColor = Muted,
+            });
+            Grid.SetColumn(stack, 1);
+            grid.Children.Add(stack);
+
+            var badge = new Label
+            {
+                Text = r.StatusText,
+                FontSize = 11,
+                TextColor = accent,
+                FontAttributes = FontAttributes.Bold,
+                VerticalOptions = LayoutOptions.Center,
+                HorizontalTextAlignment = TextAlignment.End,
+            };
+            Grid.SetColumn(badge, 2);
+            grid.Children.Add(badge);
+
+            // 详情入口也铺整卡（除正文外），点 badge / 空白处都能进
+            cardBorder.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await OnOpenDetailAsync(captured.Idea.Id)),
+            });
+
+            cardBorder.Content = grid;
+            return cardBorder;
         }
 
-        private static string QuadrantName(bool u, bool i)
-            => u && i ? "Ⅰ 重要且紧急" : (!u && i ? "Ⅱ 重要不紧急" : (u && !i ? "Ⅲ 紧急不重要" : "Ⅳ 不紧急不重要"));
-
-        private View BuildCard(TodoCard card, bool inOverdue = false)
+        private View BuildCard(TodoCard card)
         {
             var barColor = card.IsGoalStep ? RedBar : BlueBar;
 
@@ -472,9 +525,10 @@ namespace PersonalHub.Client
             Grid.SetColumn(body, 1);
             grid.Children.Add(body);
 
-            // 第一行：正文 + 完成/打卡按钮
+            // 第一行：正文（点它进详情）+ 完成/打卡按钮
             var row1 = new Grid { ColumnDefinitions = new ColumnDefinitionCollection { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
 
+            var captured = card;
             var text = new Label
             {
                 Text = card.Text,
@@ -484,21 +538,24 @@ namespace PersonalHub.Client
                 LineBreakMode = LineBreakMode.WordWrap,
                 VerticalOptions = LayoutOptions.Center,
             };
+            // 点正文进详情页（用户 2026-12-17 拍板：详情跳独立页，不是弹层）
+            text.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await OnOpenDetailAsync(captured)),
+            });
             row1.Children.Add(text);
 
-            var captured = card;
             View action;
             if (card.IsRepeat)
             {
-                // 打卡是"记今天一次"，语义不同于勾选完成，保留文字按钮
                 var checkBtn = new Button
                 {
-                    Text = card.CheckedToday ? "✓ 已打卡" : "打卡",
+                    Text = card.CheckedOnDay ? "✓ 已打卡" : "打卡",
                     FontSize = 12,
                     HeightRequest = 30,
                     Padding = new Thickness(10, 0),
                     CornerRadius = 15,
-                    BackgroundColor = card.CheckedToday ? DotGreen : LinkBlue,
+                    BackgroundColor = card.CheckedOnDay ? DotGreen : LinkBlue,
                     TextColor = Colors.White,
                     VerticalOptions = LayoutOptions.Center,
                 };
@@ -507,7 +564,6 @@ namespace PersonalHub.Client
             }
             else
             {
-                // 一次性待办：照截图的圆圈勾选（空心 ○ → 实心绿 ✓）
                 var circle = new Border
                 {
                     WidthRequest = 24,
@@ -537,18 +593,19 @@ namespace PersonalHub.Client
             row1.Children.Add(action);
             body.Children.Add(row1);
 
-            // 第二行：meta（时间 / 状态 / 奖励）+ ⋯ 菜单
+            // 第二行：meta（时间 / 状态 / 延期 / 奖励）+ ⋯ 菜单
             var metaRow = new Grid { ColumnDefinitions = new ColumnDefinitionCollection { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
 
             var metaParts = new List<string>();
             if (!string.IsNullOrEmpty(card.DayTime)) metaParts.Add("🕑 " + card.DayTime);
             if (card.IsGoalStep) metaParts.Add("目标小项");
+            if (card.OverdueDays > 0) metaParts.Add($"⚠ 延期 {card.OverdueDays} 天 · 原定 {card.DueLabel}");
             if (!string.IsNullOrEmpty(card.Reward)) metaParts.Add("🎁 " + card.Reward);
             var metaLabel = new Label
             {
                 Text = string.Join(" · ", metaParts),
                 FontSize = 11,
-                TextColor = Muted,
+                TextColor = card.OverdueDays > 0 ? GoalRed : Muted,
                 LineBreakMode = LineBreakMode.WordWrap,
                 VerticalOptions = LayoutOptions.Center,
             };
@@ -565,69 +622,16 @@ namespace PersonalHub.Client
                 BackgroundColor = Color.FromArgb("#F1EFE8"),
                 TextColor = Muted,
                 VerticalOptions = LayoutOptions.Center,
-                IsVisible = card.IsRepeat || inOverdue || card.Done,
+                IsVisible = card.IsRepeat || card.OverdueDays > 0 || card.Done,
             };
-            moreBtn.Clicked += async (_, _) => await OnMoreAsync(captured, inOverdue);
+            moreBtn.Clicked += async (_, _) => await OnMoreAsync(captured);
             Grid.SetColumn(moreBtn, 1);
             metaRow.Children.Add(moreBtn);
             body.Children.Add(metaRow);
 
             // 重复待办：进度条 + 领奖 + 达标接续按钮
             if (card.IsRepeat)
-            {
                 body.Children.Add(BuildProgress(card));
-                if (card.Achieved)
-                {
-                    // 兑换那一步：达标只是攒够代币，点了「领奖」奖励才算真拿到。
-                    // 没领就一直显示按钮，下次进来还在（RewardClaimedRound < Round）。
-                    if (card.RewardClaimable)
-                    {
-                        var claimBtn = new Button
-                        {
-                            Text = $"🎁 领奖：{card.Reward}", FontSize = 12, HeightRequest = 32,
-                            Padding = new Thickness(14, 0), CornerRadius = 16,
-                            BackgroundColor = Color.FromArgb("#FAEEDA"), TextColor = Color.FromArgb("#854F0B"),
-                            HorizontalOptions = LayoutOptions.Fill,
-                        };
-                        claimBtn.Clicked += async (_, _) => await OnClaimRewardAsync(captured);
-                        body.Children.Add(claimBtn);
-                    }
-                    else if (card.RewardClaimed)
-                    {
-                        body.Children.Add(new Label
-                        {
-                            Text = $"🎁 已领：{card.Reward}", FontSize = 11, TextColor = Muted,
-                            Margin = new Thickness(0, 2, 0, 0),
-                        });
-                    }
-
-                    var contRow = new HorizontalStackLayout { Spacing = 8, Margin = new Thickness(0, 2, 0, 0) };
-                    var againBtn = new Button
-                    {
-                        Text = "再来一轮", FontSize = 11, HeightRequest = 28, Padding = new Thickness(10, 0),
-                        CornerRadius = 14, BackgroundColor = Color.FromArgb("#EAF3DE"), TextColor = Color.FromArgb("#3B6D11"),
-                    };
-                    againBtn.Clicked += async (_, _) => await OnContinueAsync(captured);
-                    var endBtn = new Button
-                    {
-                        Text = "结束这次", FontSize = 11, HeightRequest = 28, Padding = new Thickness(10, 0),
-                        CornerRadius = 14, BackgroundColor = Color.FromArgb("#F1EFE8"), TextColor = Muted,
-                    };
-                    endBtn.Clicked += async (_, _) => await OnFinishAsync(captured);
-                    contRow.Children.Add(againBtn);
-                    contRow.Children.Add(endBtn);
-                    body.Children.Add(contRow);
-                }
-            }
-
-            // 拖拽源：Android 长按天然触发（项目里 QuadrantPage 已跑通的原生拖放）
-            var drag = new DragGestureRecognizer();
-            drag.DragStarting += (_, e) =>
-            {
-                try { e.Data.Properties["ideaId"] = card.Idea.Id; }
-                catch { /* 平台不支持就拖不起来，不影响点 */ }
-            };
-            cardBorder.GestureRecognizers.Add(drag);
 
             cardBorder.Content = grid;
             return cardBorder;
@@ -655,7 +659,6 @@ namespace PersonalHub.Client
             }
             wrap.Children.Add(barGrid);
 
-            // 打卡明细："16✓ 17✓ 18✓" 直接显示哪几天完成
             var detail = new Label
             {
                 Text = card.TodayChecksText,
@@ -671,17 +674,27 @@ namespace PersonalHub.Client
         // 交互
         // ============================================================
 
+        private async Task OnOpenDetailAsync(TodoCard card)
+            => await OnOpenDetailAsync(card.Idea.Id);
+
+        private async Task OnOpenDetailAsync(string ideaId)
+        {
+            await Shell.Current.GoToAsync(
+                $"{RecordCatalog.TodoDetailRoute}?id={Uri.EscapeDataString(ideaId)}");
+        }
+
         private async Task OnToggleDoneAsync(TodoCard card)
         {
             try
             {
                 if (card.IsRepeat)
                 {
-                    // 打卡永远记在今天，不记在选中的历史日期上
-                    bool nowChecked = await _todos.ToggleCheckInAsync(card.Idea.Id, card.Rule!.Round, TodoDays.Today());
+                    // 打卡永远记在"正在渲染的这一天"，不记在系统今天 —— 与 CheckedOnDay 同口径。
+                    string day = string.IsNullOrEmpty(card.CardDay) ? TodoDays.Today() : card.CardDay;
+                    bool nowChecked = await _todos.ToggleCheckInAsync(card.Idea.Id, card.Rule!.Round, day);
                     StatusLabel.Text = nowChecked
                         ? $"打卡成功 · {card.Text}"
-                        : $"已取消今天打卡 · {card.Text}";
+                        : $"已取消打卡 · {card.Text}";
                 }
                 else
                 {
@@ -697,7 +710,7 @@ namespace PersonalHub.Client
         }
 
         /// <summary>⋯ 菜单：达标 → 接续/结束/作废；逾期 → ①③④⑤；普通完成 → 取消落实/作废。</summary>
-        private async Task OnMoreAsync(TodoCard card, bool inOverdue)
+        private async Task OnMoreAsync(TodoCard card)
         {
             string? choice;
             if (card.Achieved)
@@ -705,11 +718,14 @@ namespace PersonalHub.Client
                 choice = await DisplayActionSheet(card.Text, "取消", null,
                     "再来一轮（进度归零）", "结束这次", "放弃");
             }
-            else if (inOverdue || card.Overdue)
+            else if (card.OverdueDays > 0)
             {
-                // 逾期 5 步法：本版做 ①立刻做 ④改期 ⑤放弃（②③留下一版）
-                choice = await DisplayActionSheet($"{card.Text} · {card.StatusText}", "取消", null,
-                    "① 立刻做（今天补一次）", "④ 改期到今天", "⑤ 放弃");
+                // 一次性延期没有"打卡补次数"这回事 —— 只有落实 / 改期 / 放弃
+                choice = card.IsRepeat
+                    ? await DisplayActionSheet($"{card.Text} · {card.StatusText}", "取消", null,
+                        "① 今天补一次", "④ 改期到今天", "⑤ 放弃")
+                    : await DisplayActionSheet($"{card.Text} · {card.StatusText}", "取消", null,
+                        "④ 改期到今天", "⑤ 放弃");
             }
             else
             {
@@ -728,7 +744,7 @@ namespace PersonalHub.Client
                         await _todos.RetireAsDoneAsync(card.Idea.Id);
                         StatusLabel.Text = "已达标结束，四象限那边同步标为已落实。";
                         break;
-                    case "① 立刻做（今天补一次）":
+                    case "① 今天补一次":
                         await _todos.ToggleCheckInAsync(card.Idea.Id, card.Rule!.Round, TodoDays.Today());
                         StatusLabel.Text = "今天补了一次卡。";
                         break;
@@ -752,47 +768,6 @@ namespace PersonalHub.Client
             {
                 StatusLabel.Text = "操作失败：" + ex.Message;
             }
-        }
-
-        private async Task OnClaimRewardAsync(TodoCard card)
-        {
-            try
-            {
-                bool ok = await _todos.ClaimRewardAsync(card.Idea.Id);
-                StatusLabel.Text = ok
-                    ? $"已领奖：{card.Reward} · 去享受吧。"
-                    : "这条本轮的奖已经领过了。";
-                await LoadAsync();
-            }
-            catch (Exception ex) { StatusLabel.Text = "领奖失败：" + ex.Message; }
-        }
-
-        private async Task OnContinueAsync(TodoCard card)
-        {
-            try
-            {
-                await _todos.ContinueRoundAsync(card.Idea.Id);
-                StatusLabel.Text = "新一轮开始，进度归零。";
-                await LoadAsync();
-            }
-            catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
-        }
-
-        private async Task OnFinishAsync(TodoCard card)
-        {
-            try
-            {
-                await _todos.RetireAsDoneAsync(card.Idea.Id);
-                StatusLabel.Text = "已达标结束。";
-                await LoadAsync();
-            }
-            catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
-        }
-
-        private async void OnAddTodo(object? sender, EventArgs e)
-        {
-            // 带上当前选中的日期作为默认铺卡锚点（一次性待办就落在那天）
-            await Shell.Current.GoToAsync($"{RecordCatalog.TodoEntryRoute}?day={_selectedDay}");
         }
     }
 }

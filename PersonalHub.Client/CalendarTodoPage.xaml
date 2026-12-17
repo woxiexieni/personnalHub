@@ -6,11 +6,11 @@
              BackgroundColor="#FFFFFF">
 
     <!--
-        R32 日历/待办主界面（照用户给的日历 App 截图重做）。
-        顶部：返回 + 年月 + 第 N 周 + ⋮；周日开头表头；数字+农历小字，今天绿圆、有 pending 绿点。
-        月份切换靠左右滑手势（删掉了 ‹今天› 按钮）；视图切换靠底部 ≡ 按钮（日历 ⇄ 四象限）。
-        底部工具栏：视图转换 / 日历 / 待办 / +（纯图标，无文字）。
-        月历网格行数随月份变化，code-behind 动态铺，XAML 只给容器。
+        R32 → R33：照手机自带日历重做（用户 2026-12-17 拍板）。
+        上面：固定月历（左右滑切月，Pan 手势自己判方向，不再被格子 Tap 抢）；
+        下面：可跟手拖拽的待办面板（拖手柄上下移动，停在任意高度，盖住部分日历）；
+        视图转换 ☰ 直接跳独立的「计划行动」四象限页（CalendarTodoPage 里不再内嵌四象限）。
+        底部：☰ / ＋。
     -->
     <Grid RowDefinitions="Auto,Auto,*,Auto" Padding="0" RowSpacing="0">
 
@@ -35,94 +35,76 @@
         <Grid x:Name="WeekHeader" Grid.Row="1" ColumnDefinitions="*,*,*,*,*,*,*"
               HeightRequest="30" Padding="10,0"/>
 
-        <!-- 内容区 -->
-        <Grid Grid.Row="2">
+        <!-- 舞台：月历固定在顶部，待办面板叠在上面可拖拽 -->
+        <Grid x:Name="Stage" Grid.Row="2" RowSpacing="0">
 
-            <!-- 日历视图：月历 + 当日详情 -->
-            <ScrollView x:Name="CalendarScroll" VerticalScrollBarVisibility="Never">
-                <VerticalStackLayout Spacing="0">
-                    <!-- 月历（code-behind 动态铺；左右滑换月） -->
-                    <Grid x:Name="MonthGrid" RowSpacing="2" ColumnSpacing="2"
-                          Padding="10,2,10,6" HeightRequest="330"/>
+            <!-- 月历（固定高度，不滚动；左右滑切月的手势挂在日期格上） -->
+            <Grid x:Name="MonthGrid" VerticalOptions="Start" RowSpacing="2" ColumnSpacing="2"
+                  Padding="10,2,10,6" HeightRequest="330" BackgroundColor="Transparent"/>
 
-                    <!-- 分隔条（截图里月历与详情之间的小横条） -->
-                    <BoxView HeightRequest="1" Color="#EDEBE4" Margin="0,6,0,10"/>
+            <!-- 待办面板：跟手拖拽。拖动手势只挂在手柄区(SheetHead)，列表区照常滚动，两不冲突。 -->
+            <Border x:Name="Sheet" VerticalOptions="Fill" ZIndex="5"
+                    Stroke="#EDEBE4" StrokeThickness="1" BackgroundColor="#FFFFFF" Padding="0">
+                <Border.StrokeShape>
+                    <RoundRectangle CornerRadius="18,18,0,0"/>
+                </Border.StrokeShape>
+                <!-- 必须是 Grid（Auto,*）不能用 VerticalStackLayout：
+                     StackLayout 给子元素无限高，ScrollView 会被内容撑满、永远不滚，
+                     超出的部分直接被面板裁掉（2026-12-17 用户报"列表滑不动"的根因）。 -->
+                <Grid RowDefinitions="Auto,*" RowSpacing="0">
 
-                    <!-- 选中日详情 -->
-                    <Grid ColumnDefinitions="Auto,*" Padding="16,0,16,8" VerticalOptions="Center">
-                        <Label x:Name="SelectedDayLabel" Text="今天 12月16日" FontSize="15"
-                               FontAttributes="Bold" TextColor="#1A1A1A" VerticalOptions="Center"/>
-                        <Label x:Name="SelectedLunarLabel" Grid.Column="1" Text="农历十一月初八"
-                               FontSize="12" TextColor="#9A9992" HorizontalTextAlignment="End"
-                               VerticalOptions="Center"/>
-                    </Grid>
-
-                    <VerticalStackLayout x:Name="DayCardList" Spacing="10" Padding="12,0,12,10"/>
-                    <Label x:Name="DayEmpty" Text="这天没有待办" FontSize="12" TextColor="#B4B2A9"
-                           HorizontalOptions="Center" Margin="0,20" IsVisible="False"/>
-                </VerticalStackLayout>
-            </ScrollView>
-
-            <!-- 四象限视图：打卡折叠 + 长按换格 + 逾期未处理 -->
-            <ScrollView x:Name="ListScroll" IsVisible="False" VerticalScrollBarVisibility="Never">
-                <VerticalStackLayout Spacing="12" Padding="12,10">
-                    <VerticalStackLayout x:Name="OverdueSection" Spacing="8" IsVisible="False">
-                        <Label Text="未处理（逾期 / 未达标）" FontSize="13" FontAttributes="Bold" TextColor="#A32D2D"/>
-                        <VerticalStackLayout x:Name="OverdueList" Spacing="8"/>
+                    <!-- 拖拽手柄区：小横条 + 当天标题 + 操作反馈 -->
+                    <VerticalStackLayout x:Name="SheetHead" Grid.Row="0" Padding="0,8,0,6" Spacing="4"
+                                         BackgroundColor="#FFFFFF">
+                        <BoxView WidthRequest="40" HeightRequest="4" CornerRadius="2"
+                                 Color="#D8D5CC" HorizontalOptions="Center"/>
+                        <Grid ColumnDefinitions="Auto,*" Padding="16,2,16,0">
+                            <Label x:Name="SelectedDayLabel" Text="今天 12月17日" FontSize="15"
+                                   FontAttributes="Bold" TextColor="#1A1A1A" VerticalOptions="Center"/>
+                            <Label x:Name="SelectedLunarLabel" Grid.Column="1" Text="农历冬月初九"
+                                   FontSize="12" TextColor="#9A9992" HorizontalTextAlignment="End"
+                                   VerticalOptions="Center"/>
+                        </Grid>
+                        <Label x:Name="StatusLabel" Text="" FontSize="11" TextColor="#9A9992"
+                               Padding="16,0,16,0" LineBreakMode="WordWrap"/>
                     </VerticalStackLayout>
 
-                    <Grid x:Name="QuadGrid" RowDefinitions="Auto,Auto" ColumnDefinitions="*,*"
-                          RowSpacing="10" ColumnSpacing="10">
-                        <Border x:Name="Quad1" Grid.Row="0" Grid.Column="0" Stroke="#EDEBE4"
-                                StrokeThickness="1" BackgroundColor="#FFFFFF" Padding="10">
-                            <Border.StrokeShape><RoundRectangle CornerRadius="12"/></Border.StrokeShape>
-                            <VerticalStackLayout Spacing="8">
-                                <Label Text="Ⅰ 重要且紧急 · 今天主动想干" FontSize="12" FontAttributes="Bold" TextColor="#A32D2D"/>
-                                <VerticalStackLayout x:Name="Quad1List" Spacing="8"/>
-                            </VerticalStackLayout>
-                        </Border>
-                        <Border x:Name="Quad2" Grid.Row="0" Grid.Column="1" Stroke="#EDEBE4"
-                                StrokeThickness="1" BackgroundColor="#FFFFFF" Padding="10">
-                            <Border.StrokeShape><RoundRectangle CornerRadius="12"/></Border.StrokeShape>
-                            <VerticalStackLayout Spacing="8">
-                                <Label Text="Ⅱ 重要不紧急 · 未来要干" FontSize="12" FontAttributes="Bold" TextColor="#185FA5"/>
-                                <VerticalStackLayout x:Name="Quad2List" Spacing="8"/>
-                            </VerticalStackLayout>
-                        </Border>
-                        <Border x:Name="Quad3" Grid.Row="1" Grid.Column="0" Stroke="#EDEBE4"
-                                StrokeThickness="1" BackgroundColor="#FFFFFF" Padding="10">
-                            <Border.StrokeShape><RoundRectangle CornerRadius="12"/></Border.StrokeShape>
-                            <VerticalStackLayout Spacing="8">
-                                <Label Text="Ⅲ 紧急不重要 · 机械动作" FontSize="12" FontAttributes="Bold" TextColor="#8A6D1F"/>
-                                <VerticalStackLayout x:Name="Quad3List" Spacing="8"/>
-                            </VerticalStackLayout>
-                        </Border>
-                        <Border x:Name="Quad4" Grid.Row="1" Grid.Column="1" Stroke="#EDEBE4"
-                                StrokeThickness="1" BackgroundColor="#FFFFFF" Padding="10">
-                            <Border.StrokeShape><RoundRectangle CornerRadius="12"/></Border.StrokeShape>
-                            <VerticalStackLayout Spacing="8">
-                                <Label Text="Ⅳ 不紧急不重要 · 可干可不干" FontSize="12" FontAttributes="Bold" TextColor="#888780"/>
-                                <VerticalStackLayout x:Name="Quad4List" Spacing="8"/>
-                            </VerticalStackLayout>
-                        </Border>
-                    </Grid>
-                </VerticalStackLayout>
-            </ScrollView>
+                    <!-- 待办列表：这块自己的 ScrollView 滚，跟面板拖拽手势互不干扰。
+                         上半「今日/选中日待办」，下半「截止提醒」（设了截止日期的待办，四档紧急度）。 -->
+                    <ScrollView x:Name="DayScroll" Grid.Row="1" VerticalScrollBarVisibility="Never">
+                        <VerticalStackLayout Spacing="0">
+
+                            <Label x:Name="DaySectionTitle" Text="待办" FontSize="12" FontAttributes="Bold"
+                                   TextColor="#9A9992" Padding="16,10,16,2"/>
+                            <VerticalStackLayout x:Name="DayCardList" Spacing="10" Padding="12,4,12,6"/>
+                            <Label x:Name="DayEmpty" Text="这天没有待办" FontSize="12" TextColor="#B4B2A9"
+                                   HorizontalOptions="Center" Margin="0,12" IsVisible="False"/>
+
+                            <BoxView HeightRequest="1" BackgroundColor="#EFEDE5" Margin="16,8,16,0"/>
+
+                            <Grid ColumnDefinitions="Auto,*" Padding="16,10,16,2">
+                                <Label x:Name="DueSectionTitle" Text="截止提醒" FontSize="12" FontAttributes="Bold"
+                                       TextColor="#9A9992" VerticalOptions="Center"/>
+                                <Label x:Name="DueCountLabel" Grid.Column="1" Text="" FontSize="11"
+                                       TextColor="#B4B2A9" HorizontalTextAlignment="End" VerticalOptions="Center"/>
+                            </Grid>
+                            <VerticalStackLayout x:Name="DueList" Spacing="8" Padding="12,4,12,14"/>
+                            <Label x:Name="DueEmpty" Text="没有设了截止日期的待办" FontSize="12" TextColor="#B4B2A9"
+                                   HorizontalOptions="Center" Margin="0,12" IsVisible="False"/>
+                        </VerticalStackLayout>
+                    </ScrollView>
+                </Grid>
+            </Border>
         </Grid>
 
-        <!-- 底部工具栏：☰ 打开独立的「计划行动」四象限页 / ＋ 新增待办 -->
+        <!-- 底部工具栏：☰ 打开独立「计划行动」四象限页 / ＋ 新增待办 -->
         <Grid Grid.Row="3" ColumnDefinitions="Auto,*,Auto" HeightRequest="62"
-              BackgroundColor="Transparent" Padding="10,6">
+              BackgroundColor="#FFFFFF" Padding="10,6">
             <Button x:Name="ViewToggleBtn" Grid.Column="0" Text="☰" FontSize="22"
                     BackgroundColor="Transparent" TextColor="#2C2C2A" Clicked="OnToggleView"/>
             <Button x:Name="AddNavBtn" Grid.Column="2" Text="＋" FontSize="26"
                     BackgroundColor="Transparent" TextColor="#185FA5" Clicked="OnAddTodo"/>
         </Grid>
-
-        <!-- 状态条（浮在底部栏上方，操作反馈） -->
-        <Label x:Name="StatusLabel" Grid.Row="2" Text="" FontSize="11" TextColor="#9A9992"
-               VerticalOptions="End" HorizontalOptions="Center" Margin="0,0,0,6"
-               InputTransparent="True"/>
     </Grid>
 
 </ContentPage>

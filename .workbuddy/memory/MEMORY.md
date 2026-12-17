@@ -33,6 +33,7 @@
 - `Span` 必须显式给 `TextColor`，否则深色主题浅字压浅底=没字。`Editor` 没有 `MinHeight`，限高用 `HeightRequest`。
 - 主输入框别用 `AutoSize="TextChanges"`：每敲一字整页重布局，Windows 上光标滚出视野（用户"输入难受"元凶）。用固定 `MinimumHeightRequest`，超了框内滚动。
 - 折叠没有现成 Expander：`TapGestureRecognizer` 切 `IsVisible` + 箭头 ▸/▾ 换向。
+- **ScrollView 不能放进 VerticalStackLayout**：StackLayout 给子元素无限高约束 → ScrollView 按内容全高测量、永远不滚，超出高度直接被裁（2026-12-17 日历待办面板"列表滑不动"根因）。要「固定头 + 可滚内容」用 `Grid RowDefinitions="Auto,*"` 包（CalendarTodoPage 的 Sheet）。
 - 枚举要限定：`EditorAutoSizeOption.TextChanges`、`LayoutOptions.Fill`；布局/图形枚举多在 `Microsoft.Maui.Layouts`（`FlexWrap/FlexJustify`、`AbsoluteLayoutFlags`，CS0103 别瞎找）。
 - Android 绑定名（2026-11-24 R13 踩）：`ForegroundServiceType`/`StartForeground` 第三参是 `Android.Content.PM.ForegroundService` 枚举（specialUse=0x40000000，具名成员 API 34+，写数值避 CA1416）；`SystemClock.CurrentTimeMillis` 不存在 → `Java.Lang.JavaSystem.CurrentTimeMillis()`；`ReceiverFlags` 是顶级枚举不在 Context 里（NotExported=4，API 33+ 才显式给）；`CheckOpNoThrow` 返回 `AppOpsManagerMode`，比较用 `AppOpsManagerMode.Allowed`。
 - Android 绑定名补充（2026-11-25 R14.5 踩）：`ISensorEventListener.OnAccuracyChanged` 第二参是 `SensorStatus`（非 SensorAccuracy）；`RegisterListener` 第三参绑定为 `SensorDelay`，传自定义微秒值直接 `(SensorDelay)500000` 强转（原生接受任意 int）；**在 `Platforms/Android` 命名空间下 `Android.Resource.*` 会被相对解析成 `PersonalHub.Client.Platforms.Android.Resource`（CS0234），必须写 `global::Android.Resource.Drawable.*`**（PomodoroForegroundService 踩了，SegmentForegroundService 在 `PersonalHub.Client` 命名空间没踩）。`VisualElement.Unloaded` 事件 .NET 8 可用（退订静态事件）。
