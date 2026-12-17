@@ -51,6 +51,9 @@ namespace PersonalHub.Client
         private DateTimeOffset _calendarDay = Period.StartOfDay(DateTimeOffset.UtcNow);
         private List<LocalBlock> _calBlocks = new();
 
+        /// <summary>列表模式当前展开编辑面板的那一行：同一时刻只允许一个时间片在编辑。</summary>
+        private VerticalStackLayout? _openEditorHost;
+
         public TimeOverviewPage(
             LocalRecordStore<LocalBlock> blocks,
             LocalRecordStore<LocalGoal> goals,
@@ -696,6 +699,7 @@ namespace PersonalHub.Client
 
         private void RenderCalendar()
         {
+            _openEditorHost = null;
             CalendarBody.Children.Clear();
 
             switch (_period)
@@ -1025,14 +1029,25 @@ namespace PersonalHub.Client
             View BuildDurationPanel()
             {
                 int cur = Math.Max(1, b.DurationMin);
+                int cap = Math.Max(1, MaxDurationMinutes(b));
+                int sliderMax = Math.Max(cur, cap);
                 var value = new Label { Text = $"时长：{BlockRowEditor.FormatMinutes(cur)}", FontSize = 12 };
                 var slider = new Slider
                 {
                     Minimum = 1,
-                    Maximum = Math.Max(240, cur + 60),
+                    Maximum = sliderMax,
                     Value = cur,
                 };
                 slider.ValueChanged += (_, e) => value.Text = $"时长：{BlockRowEditor.FormatMinutes((int)e.NewValue)}";
+
+                var capHint = new Label
+                {
+                    Text = cur > cap
+                        ? $"最长 {BlockRowEditor.FormatMinutes(cap)}（当前已超出，只能缩短）"
+                        : $"最长 {BlockRowEditor.FormatMinutes(cap)} · 不能盖住后面的时间片或超出此刻",
+                    FontSize = 11,
+                };
+                capHint.SetAppThemeColor(Label.TextColorProperty, MutedLight, MutedDark);
 
                 var save = new Button
                 {
@@ -1046,7 +1061,7 @@ namespace PersonalHub.Client
                 };
                 save.Clicked += async (_, _) =>
                 {
-                    int min = Math.Max(1, (int)Math.Round(slider.Value));
+                    int min = Math.Clamp((int)Math.Round(slider.Value), 1, sliderMax);
                     b.DurationMin = min;
                     // 自动切片有起止时同步收尾，不然轴上画的还是旧时长
                     if (b.StartedAt > 0 && b.EndedAt > b.StartedAt)
@@ -1054,7 +1069,7 @@ namespace PersonalHub.Client
                     await CommitAsync();
                 };
 
-                return new VerticalStackLayout { Spacing = 2, Children = { value, slider, save } };
+                return new VerticalStackLayout { Spacing = 2, Children = { value, slider, capHint, save } };
             }
 
             View BuildGoalPanel()
@@ -1147,7 +1162,7 @@ namespace PersonalHub.Client
                     Margin = new Thickness(2, 0),
                 };
                 lab.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => Toggle(key)) });
-                tabs.Add(lab, 0, i);
+                tabs.Add(lab, i, 0);
                 tabLabels[key] = lab;
             }
             Paint();
@@ -1155,6 +1170,36 @@ namespace PersonalHub.Client
             shell.Children.Add(tabs);
             shell.Children.Add(host);
             return shell;
+        }
+
+        /// <summary>
+        /// 这一块最长能拉多长（分钟）：到下一段开始为止；今天还不能超过此刻；不跨出当天。
+        /// 手动块按 OccurredAt 起算，同样会被后面一条记录卡住。
+        /// </summary>
+        private int MaxDurationMinutes(LocalBlock b)
+        {
+            long start = b.StartedAt > 0 && b.EndedAt > b.StartedAt ? b.StartedAt : b.OccurredAt;
+            if (start <= 0) return Math.Max(240, Math.Max(1, b.DurationMin) + 60);
+
+            var dayStart = Period.StartOfDay(DateTimeOffset.FromUnixTimeMilliseconds(start));
+            var todayStart = Period.StartOfDay(DateTimeOffset.UtcNow);
+            long dayEnd = dayStart.AddDays(1).ToUnixTimeMilliseconds();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long limitEnd = dayStart.ToUnixTimeMilliseconds() == todayStart.ToUnixTimeMilliseconds()
+                ? Math.Min(dayEnd, now)
+                : dayEnd;
+
+            foreach (var other in _calBlocks)
+            {
+                if (other.Id == b.Id) continue;
+                long otherStart = other.StartedAt > 0 && other.EndedAt > other.StartedAt
+                    ? other.StartedAt
+                    : other.OccurredAt;
+                if (otherStart > start && otherStart < limitEnd) limitEnd = otherStart;
+            }
+
+            long gap = limitEnd - start;
+            return gap < 60_000L ? 1 : (int)(gap / 60_000L);
         }
 
         /// <summary>轴模式的块太小塞不下就地面板，改用底部弹层装同一套四 tab。</summary>
@@ -1533,15 +1578,37 @@ namespace PersonalHub.Client
                 card.SetAppThemeColor(Border.BackgroundColorProperty, fillL, fillD);
                 row.Add(card, 2, 0);
 
-                // 点卡片就地展开四 tab 面板（标签/时长/目标/备注），没有记入/忽略
-                var editorHost = new VerticalStackLayout { IsVisible = false };
-                editorHost.Children.Add(BuildBlockEditor(b, ReloadCalendarBlocksAsync));
+                // 点卡片就在卡片正下方展开四 tab 面板（标签/时长/目标/备注），同一时刻只开一个
+                var editorHost = new VerticalStackLayout { IsVisible = false, Margin = new Thickness(0, 4, 0, 0) };
                 card.GestureRecognizers.Add(new TapGestureRecognizer
                 {
-                    Command = new Command(() => editorHost.IsVisible = !editorHost.IsVisible),
+                    Command = new Command(() =>
+                    {
+                        if (editorHost.IsVisible)
+                        {
+                            editorHost.IsVisible = false;
+                            editorHost.Children.Clear();
+                            if (ReferenceEquals(_openEditorHost, editorHost)) _openEditorHost = null;
+                            return;
+                        }
+                        if (_openEditorHost is not null)
+                        {
+                            _openEditorHost.IsVisible = false;
+                            _openEditorHost.Children.Clear();
+                        }
+                        editorHost.Children.Clear();
+                        editorHost.Children.Add(BuildBlockEditor(b, async () =>
+                        {
+                            editorHost.IsVisible = false;
+                            editorHost.Children.Clear();
+                            _openEditorHost = null;
+                            await ReloadCalendarBlocksAsync();
+                        }));
+                        editorHost.IsVisible = true;
+                        _openEditorHost = editorHost;
+                    }),
                 });
-                row.Add(editorHost, 1, 0);
-                Grid.SetColumnSpan(editorHost, 3);
+                row.Add(editorHost, 2, 1);
 
                 stack.Children.Add(row);
             }

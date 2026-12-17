@@ -47,6 +47,9 @@ namespace PersonalHub.Client
         private List<LocalGoal> _activeGoals = new();
         private Dictionary<string, List<LocalGoalStep>> _stepsByGoal = new();
 
+        /// <summary>本次 LoadAsync 读到的待确认段（时长上限要拿"下一段从几点开始"来卡）。</summary>
+        private List<LocalPendingSegment> _pendingCache = new();
+
         public TimelineConfirmPage(
             LocalRecordStore<LocalPendingSegment> pending,
             LocalRecordStore<LocalBlock> blocks,
@@ -97,6 +100,7 @@ namespace PersonalHub.Client
                             || ((s.Status == 1 || s.Status == 3) && s.ConfirmedAt >= todayStart))
                 .OrderBy(s => s.StartedAt)
                 .ToList();
+            _pendingCache = segs.Where(s => s.Status == 0).ToList();
 
             // 合并状态跟着库刷新：成员换回新读出来的对象；对象没了/已被处理就顺手清掉
             var pendingIds = segs.Where(s => s.Status == 0).Select(s => s.Id).ToHashSet(StringComparer.Ordinal);
@@ -586,13 +590,15 @@ namespace PersonalHub.Client
         /// <summary>
         /// 时长：滑块（单位分钟）。合并卡只改主段时长，使「总时长 = 主段 + 已并入各段」等于滑块值。
         /// 拖动停下 700ms 就落库并收起面板（不赌 Slider.DragCompleted 在各平台都触发）。
+        /// 上限防呆：不能长过下一段开始、不能超过此刻、不跨出当天；没空档就只能保持或缩短。
         /// </summary>
         private View BuildDurationPanel(LocalPendingSegment seg, List<LocalPendingSegment> absorbed,
             int absorbedMin, int totalMin)
         {
             int min = absorbed.Count > 0 ? absorbedMin + 1 : 1;
             int cur = Math.Clamp(totalMin, min, int.MaxValue);
-            int max = Math.Max(240, cur + 60);
+            int cap = Math.Max(cur, MaxTotalDurationMinutes(seg, absorbed, absorbedMin));
+            int max = cap;
 
             var valueLabel = new Label { Text = $"时长：{cur} 分钟", FontSize = 13, FontAttributes = FontAttributes.Bold };
             var slider = new Slider
@@ -604,7 +610,11 @@ namespace PersonalHub.Client
             var stack = new VerticalStackLayout { Spacing = 2 };
             stack.Children.Add(valueLabel);
             stack.Children.Add(slider);
-            stack.Children.Add(ThemedLabel($"拖动调整，单位分钟（{min}–{max}）", 11, "#9A9890", "#6E6C66"));
+            stack.Children.Add(ThemedLabel(
+                cur >= cap
+                    ? $"已到上限 {cap} 分钟（后面接着下一段 / 到此刻为止，不能再长）"
+                    : $"拖动调整，单位分钟（{min}–{cap}），最多到下一段开始或此刻",
+                11, "#9A9890", "#6E6C66"));
 
             bool ready = false;
             int pending = cur;
@@ -612,7 +622,7 @@ namespace PersonalHub.Client
             slider.ValueChanged += async (_, e) =>
             {
                 if (!ready) return;
-                pending = (int)Math.Round(e.NewValue);
+                pending = Math.Clamp((int)Math.Round(e.NewValue), min, max);
                 valueLabel.Text = $"时长：{pending} 分钟";
                 cts?.Cancel();
                 cts?.Dispose();
@@ -628,6 +638,33 @@ namespace PersonalHub.Client
             };
             ready = true;
             return stack;
+        }
+
+        /// <summary>
+        /// 可编辑的总时长上限（分钟）：从本段开始到「下一段待确认开始 / 此刻 / 当天结束」的最早者，
+        /// 加上已并入段的分钟数（合并卡的滑块是总时长）。
+        /// </summary>
+        private int MaxTotalDurationMinutes(LocalPendingSegment seg, List<LocalPendingSegment> absorbed, int absorbedMin)
+        {
+            var absorbedIds = absorbed.Select(a => a.Id).ToHashSet(StringComparer.Ordinal);
+            var dayStart = Period.StartOfDay(DateTimeOffset.FromUnixTimeMilliseconds(seg.StartedAt));
+            var todayStart = Period.StartOfDay(DateTimeOffset.UtcNow);
+            long dayEnd = dayStart.AddDays(1).ToUnixTimeMilliseconds();
+            long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            long limitEnd = dayStart.ToUnixTimeMilliseconds() == todayStart.ToUnixTimeMilliseconds()
+                ? Math.Min(dayEnd, now)
+                : dayEnd;
+
+            foreach (var other in _pendingCache)
+            {
+                if (other.Id == seg.Id || absorbedIds.Contains(other.Id) || other.Status != 0) continue;
+                if (other.StartedAt > seg.StartedAt && other.StartedAt < limitEnd)
+                    limitEnd = other.StartedAt;
+            }
+
+            long mainMs = limitEnd - seg.StartedAt;
+            int mainMax = mainMs < 60_000L ? 1 : (int)(mainMs / 60_000L);
+            return Math.Max(1, absorbedMin + mainMax);
         }
 
         /// <summary>目标：自动 / 不归 / 各目标（有则列小项，选完落前端态并收起；选中目标先留在面板里列小项）。</summary>

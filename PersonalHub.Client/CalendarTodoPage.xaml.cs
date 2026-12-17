@@ -55,6 +55,10 @@ namespace PersonalHub.Client
         private double _sheetMaxY;              // 收起态 TranslationY（= 舞台高 - SheetPeek）
         private double _sheetGrabY;             // 手指按下时面板的 TranslationY
         private bool _sheetLaidOut;
+#if ANDROID
+        private float _dragRawStartY;           // 按下时的屏幕原始 Y（RawY，不受 TranslationY 影响）
+        private bool _dragActive;
+#endif
 
         // 切月手势状态（每个日期格各有一套，用字典按 sender 存起点，避免多指串味）
         private readonly Dictionary<View, double> _panStartX = new();
@@ -117,7 +121,17 @@ namespace PersonalHub.Client
 
         private void AttachSheetDrag()
         {
-            // 只挂手柄区：列表区有自己的 ScrollView，挂上去会两个手势抢同一个上下滑动。
+#if ANDROID
+            // Android 必须用原生触摸 + RawY（屏幕绝对坐标）拖拽，不能用 PanGestureRecognizer：
+            // Pan 报的是「相对接收视图的坐标」，而 Sheet 本身正被 TranslationY 平移 ——
+            // Android 会把手指坐标反变换回未平移的视图坐标系，面板一跟着走、测到的位移就变小，
+            // 形成「越跟手 → 测到越少 → 顿一下」的反馈回路，表现就是发涩 / 忽快忽慢 / 疯狂闪动。
+            // RawY 是屏幕坐标，不受视图平移影响；按下时记一次基准，每帧绝对映射 = 面板上端严格跟手。
+            // 只挂手柄区（SheetHead）：列表区是独立 ScrollView，各自收自己的触摸，不打架。
+            SheetHead.HandlerChanged += (_, _) => HookAndroidSheetDrag();
+            HookAndroidSheetDrag();
+#else
+            // 非 Android（Windows 鼠标）：没有平移坐标系问题，继续用 Pan。
             var pan = new PanGestureRecognizer();
             pan.PanUpdated += (_, e) =>
             {
@@ -127,21 +141,56 @@ namespace PersonalHub.Client
                         _sheetGrabY = Sheet.TranslationY;
                         break;
                     case GestureStatus.Running:
-                        // 绝对映射：每帧都从按下时的固定基准重算，不依赖上一帧的位置。
-                        // 增量累加版（TranslationY += delta）在 Android 上 TotalY 偶发重置时会
-                        // 冒出一个大负 delta，面板猛跳到底再弹回 = 用户看到的"疯狂闪动"。
-                        // 绝对映射下即便 TotalY 抖动也只是一帧的偏移，不会累积放大。
                         double y = _sheetGrabY + e.TotalY * SheetDragGain;
                         Sheet.TranslationY = Math.Clamp(y, 0, _sheetMaxY);
-                        break;
-                    case GestureStatus.Completed:
-                    case GestureStatus.Canceled:
-                        // 跟手：停在哪就在哪，不吸附到档位（用户选的"跟手拖拽"）。
                         break;
                 }
             };
             SheetHead.GestureRecognizers.Add(pan);
+#endif
         }
+
+#if ANDROID
+        private void HookAndroidSheetDrag()
+        {
+            if (SheetHead.Handler?.PlatformView is global::Android.Views.View view)
+                view.SetOnTouchListener(new SheetDragTouchListener(this));
+        }
+
+        private sealed class SheetDragTouchListener : Java.Lang.Object, global::Android.Views.View.IOnTouchListener
+        {
+            private readonly CalendarTodoPage _page;
+            public SheetDragTouchListener(CalendarTodoPage page) => _page = page;
+
+            public bool OnTouch(global::Android.Views.View? v, global::Android.Views.MotionEvent? e)
+                => e is not null && _page.HandleSheetTouch(e);
+        }
+
+        private bool HandleSheetTouch(global::Android.Views.MotionEvent e)
+        {
+            switch (e.ActionMasked)
+            {
+                case global::Android.Views.MotionEventActions.Down:
+                    _sheetGrabY = Sheet.TranslationY;
+                    _dragRawStartY = e.RawY;
+                    _dragActive = true;
+                    return true;
+                case global::Android.Views.MotionEventActions.Move:
+                    if (_dragActive)
+                    {
+                        double density = Microsoft.Maui.Devices.DeviceDisplay.Current.MainDisplayInfo.Density;
+                        double dy = (e.RawY - _dragRawStartY) / density;
+                        Sheet.TranslationY = Math.Clamp(_sheetGrabY + dy, 0, _sheetMaxY);
+                    }
+                    return true;
+                case global::Android.Views.MotionEventActions.Up:
+                case global::Android.Views.MotionEventActions.Cancel:
+                    _dragActive = false;
+                    return true;
+            }
+            return true;
+        }
+#endif
 
         // ============================================================
         // 切月手势（Pan 自己判方向，不用 Swipe）

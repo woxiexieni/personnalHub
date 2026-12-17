@@ -16,13 +16,11 @@ namespace PersonalHub.Client.Controls
     }
 
     /// <summary>
-    /// 成果录入弹层（R39）：文字 / 图片 / 语音三选一。
+    /// 成果录入弹层（R40 按用户线框稿重做）：大输入框（右上角 × 清空）+ 语音/图片两枚图标 + 取消/保存。
+    /// 不设标题、没有类型 tab、没有「移除成果」。
     ///
-    /// 文本框的语义跟着类型走：文字类 = obsidian 链接或内容（兼容老 ArtifactUri）；
-    /// 图片/语音类 = 图片/录音的说明。所以不是"多字段表单"，而是一块布随时换身份。
-    ///
-    /// 麦克风只摆图标、点了明确告知没实现 —— 不做假按钮骗点击。
-    /// × 是清空文本框，不是删除成果（删除走底部「移除成果」）。
+    /// 默认就是文字（obsidian 链接或一句话）；点图片图标 → 相册选图（压缩）→ 输入框变成这张图的说明；
+    /// 点语音图标只提示还没做（不做假按钮）。选完图写完说明直接保存退出，不回切文字态。
     /// </summary>
     public sealed class ArtifactPage : ContentPage
     {
@@ -35,17 +33,20 @@ namespace PersonalHub.Client.Controls
         private string _text = string.Empty;
         private byte[] _imageBytes = Array.Empty<byte>();
         private int _imageW, _imageH;
-        private bool _hadImage;
 
-        private readonly Dictionary<int, Label> _modeLabels = new();
         private Editor _editor = null!;
         private Label _imageHint = null!;
-        private Image _preview = null!;
-        private VerticalStackLayout _imageBox = null!;
+        private Image _thumb = null!;
+        private VerticalStackLayout _imageBar = null!;
+        private Button _voiceBtn = null!;
+        private Button _imageBtn = null!;
 
         private static readonly Color Ink = Color.FromArgb("#2C2C2A");
         private static readonly Color Muted = Color.FromArgb("#8A8A8E");
         private static readonly Color Blue = Color.FromArgb("#185FA5");
+        private static readonly Color SoftBg = Color.FromArgb("#F7F6F2");
+        private static readonly Color GreenBg = Color.FromArgb("#E8F1EA");
+        private static readonly Color GreenInk = Color.FromArgb("#3B6D11");
 
         public static async Task<ArtifactDraft?> ShowAsync(LocalIdea idea, ArtifactImageStore images)
         {
@@ -77,123 +78,156 @@ namespace PersonalHub.Client.Controls
                 BackgroundColor = Colors.White,
                 StrokeThickness = 0,
                 StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(18, 18, 0, 0) },
-                Padding = new Thickness(18, 10, 18, 20),
+                Padding = new Thickness(18, 18, 18, 20),
                 VerticalOptions = LayoutOptions.End,
                 MaximumWidthRequest = 560,
                 HorizontalOptions = LayoutOptions.Center,
             };
 
-            var body = new VerticalStackLayout { Spacing = 12 };
+            var body = new VerticalStackLayout { Spacing = 14 };
 
-            body.Children.Add(new Label
+            // ---------- 输入框区域：图片预览条（有图才显示）+ 文本框 + 右上角 × ----------
+            var inputBorder = new Border
             {
-                Text = "留成果",
-                FontSize = 17,
-                FontAttributes = FontAttributes.Bold,
-                TextColor = Ink,
-            });
-            body.Children.Add(new Label
+                BackgroundColor = Color.FromArgb("#FAF9F6"),
+                Stroke = Color.FromArgb("#DDD9CD"),
+                StrokeThickness = 1,
+                StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(12) },
+                Padding = new Thickness(0),
+            };
+            var inputStack = new VerticalStackLayout { Spacing = 0 };
+
+            _thumb = new Image { Aspect = Aspect.AspectFit, WidthRequest = 60, HeightRequest = 60 };
+            var thumbFrame = new Border
             {
-                Text = "文字 / 图片 / 语音 三选一。图片和语音时，下面文本框写说明。",
-                FontSize = 11,
-                TextColor = Muted,
-                LineBreakMode = LineBreakMode.WordWrap,
+                WidthRequest = 60,
+                HeightRequest = 60,
+                StrokeThickness = 0,
+                BackgroundColor = Color.FromArgb("#E6E3DA"),
+                StrokeShape = new RoundRectangle { CornerRadius = new CornerRadius(8) },
+                Content = _thumb,
+            };
+
+            _imageHint = new Label { FontSize = 13, TextColor = Ink, VerticalOptions = LayoutOptions.Center };
+            var changeLabel = new Label
+            {
+                Text = "换一张",
+                FontSize = 12,
+                TextColor = Blue,
+                VerticalOptions = LayoutOptions.Center,
+            };
+            changeLabel.GestureRecognizers.Add(new TapGestureRecognizer
+            {
+                Command = new Command(async () => await PickImageAsync()),
             });
 
-            var modes = new Grid
+            var imageText = new VerticalStackLayout { Spacing = 2, VerticalOptions = LayoutOptions.Center };
+            imageText.Children.Add(_imageHint);
+            imageText.Children.Add(changeLabel);
+
+            var imageRow = new Grid
             {
                 ColumnDefinitions =
                 {
-                    new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
                     new ColumnDefinition(GridLength.Star),
                 },
+                ColumnSpacing = 10,
+                Padding = new Thickness(12, 12, 12, 2),
             };
-            AddMode(modes, 0, ArtifactHelper.Text, "文字");
-            AddMode(modes, 1, ArtifactHelper.Image, "图片");
-            AddMode(modes, 2, ArtifactHelper.Voice, "🎤 语音");
-            body.Children.Add(modes);
+            imageRow.Add(thumbFrame, 0, 0);
+            imageRow.Add(imageText, 1, 0);
 
-            // 文本框：右上角 × 只清内容；不用 AutoSize=TextChanges（敲一字整页重布局的老坑）
-            var editorRow = new Grid { ColumnDefinitions = { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) } };
+            _imageBar = new VerticalStackLayout { Spacing = 0, IsVisible = false };
+            _imageBar.Children.Add(imageRow);
+            _imageBar.Children.Add(new BoxView
+            {
+                HeightRequest = 1,
+                BackgroundColor = Color.FromArgb("#ECEAE2"),
+                Margin = new Thickness(12, 8, 12, 0),
+            });
+            inputStack.Children.Add(_imageBar);
+
             _editor = new Editor
             {
                 Text = _text,
                 FontSize = 14,
                 TextColor = Ink,
-                Placeholder = "贴 obsidian 链接 / 写一句说明",
+                Placeholder = "贴 obsidian 链接，或写一句内容",
                 PlaceholderColor = Muted,
-                MinimumHeightRequest = 108,
-                HeightRequest = 120,
-                BackgroundColor = Color.FromArgb("#F7F6F2"),
+                MinimumHeightRequest = 96,
+                HeightRequest = 150,
+                BackgroundColor = Colors.Transparent,
+            };
+            var editorRow = new Grid
+            {
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Auto),
+                },
             };
             editorRow.Add(_editor, 0, 0);
+
+            // × 只清空文本框内容（不是删成果）；线框稿里它在输入框右上角、蓝色
             var clear = new Button
             {
-                Text = "×",
+                Text = "✕",
                 FontSize = 18,
                 WidthRequest = 34,
                 HeightRequest = 34,
                 Padding = 0,
                 CornerRadius = 17,
-                BackgroundColor = Color.FromArgb("#EFEDE6"),
-                TextColor = Muted,
+                BackgroundColor = Colors.Transparent,
+                TextColor = Blue,
                 VerticalOptions = LayoutOptions.Start,
-                Margin = new Thickness(6, 2, 0, 0),
+                HorizontalOptions = LayoutOptions.End,
+                Margin = new Thickness(0, 6, 6, 0),
             };
             clear.Clicked += (_, _) => _editor.Text = string.Empty;
             editorRow.Add(clear, 1, 0);
-            body.Children.Add(editorRow);
 
-            _imageBox = new VerticalStackLayout { Spacing = 8 };
-            var pickBtn = new Button
+            inputStack.Children.Add(editorRow);
+            inputBorder.Content = inputStack;
+            body.Children.Add(inputBorder);
+
+            // ---------- 语音 / 图片 两枚图标（互斥：选图片即进入图片态，语音占位） ----------
+            var iconRow = new Grid
             {
-                Text = "🖼 从相册选一张",
-                FontSize = 13,
-                HeightRequest = 40,
-                CornerRadius = 12,
-                BackgroundColor = Color.FromArgb("#EEF3FA"),
-                TextColor = Blue,
+                ColumnDefinitions =
+                {
+                    new ColumnDefinition(GridLength.Star),
+                    new ColumnDefinition(GridLength.Star),
+                },
+                ColumnSpacing = 10,
             };
-            pickBtn.Clicked += async (_, _) => await PickImageAsync();
-            _imageBox.Children.Add(pickBtn);
+            _voiceBtn = IconButton("🎤", "语音");
+            _voiceBtn.Clicked += async (_, _) => await DisplayAlert("语音成果", "录音先留着没做，现在只能用文字或图片。", "好");
+            _imageBtn = IconButton("🖼", "图片");
+            _imageBtn.Clicked += async (_, _) => await PickImageAsync();
+            iconRow.Add(_voiceBtn, 0, 0);
+            iconRow.Add(_imageBtn, 1, 0);
+            body.Children.Add(iconRow);
 
-            _preview = new Image
-            {
-                HeightRequest = 180,
-                Aspect = Aspect.AspectFit,
-                IsVisible = false,
-            };
-            _imageBox.Children.Add(_preview);
-            _imageHint = new Label { Text = "", FontSize = 11, TextColor = Muted };
-            _imageBox.Children.Add(_imageHint);
-            body.Children.Add(_imageBox);
-
+            // ---------- 取消 / 保存 ----------
             var footer = new Grid
             {
                 ColumnDefinitions =
                 {
                     new ColumnDefinition(GridLength.Star),
                     new ColumnDefinition(GridLength.Star),
-                    new ColumnDefinition(GridLength.Star),
                 },
+                ColumnSpacing = 12,
             };
-            var remove = Pill("移除", Color.FromArgb("#F1EFE8"), Ink);
-            remove.IsVisible = ArtifactHelper.HasAny(_idea);
-            remove.Clicked += (_, _) => Finish(new ArtifactDraft { Kind = ArtifactHelper.Text, Text = string.Empty, Cleared = true });
-            footer.Add(remove, 0, 0);
-
-            var cancel = Pill("取消", Color.FromArgb("#F7F6F2"), Muted);
+            var cancel = Pill("取消", Color.FromArgb("#F1EFE8"), Ink);
             cancel.Clicked += (_, _) => Finish(null);
-            footer.Add(cancel, 1, 0);
-
             var save = Pill("保存", Blue, Colors.White);
             save.Clicked += (_, _) => Save();
-            footer.Add(save, 2, 0);
+            footer.Add(cancel, 0, 0);
+            footer.Add(save, 1, 0);
             body.Children.Add(footer);
 
-            var scroll = new ScrollView { Content = body };
-            card.Content = scroll;
+            card.Content = new ScrollView { Content = body };
 
             var dim = new Grid { BackgroundColor = Color.FromArgb("#66000000") };
             dim.GestureRecognizers.Add(new TapGestureRecognizer
@@ -213,68 +247,58 @@ namespace PersonalHub.Client.Controls
             PaintModes();
         }
 
+        private Button IconButton(string emoji, string label) => new()
+        {
+            Text = $"{emoji}  {label}",
+            FontSize = 15,
+            HeightRequest = 46,
+            CornerRadius = 12,
+            BackgroundColor = SoftBg,
+            TextColor = Ink,
+            Padding = new Thickness(0),
+        };
+
         private Button Pill(string text, Color bg, Color fg) => new()
         {
             Text = text,
-            FontSize = 13,
-            HeightRequest = 40,
-            CornerRadius = 12,
+            FontSize = 14,
+            HeightRequest = 44,
+            CornerRadius = 22,
             BackgroundColor = bg,
             TextColor = fg,
-            Margin = new Thickness(3, 0),
         };
-
-        private void AddMode(Grid grid, int col, int kind, string label)
-        {
-            var lbl = new Label
-            {
-                Text = label,
-                FontSize = 13,
-                HorizontalTextAlignment = TextAlignment.Center,
-                VerticalTextAlignment = TextAlignment.Center,
-                Padding = new Thickness(0, 10),
-                Margin = new Thickness(3, 0),
-            };
-            lbl.GestureRecognizers.Add(new TapGestureRecognizer
-            {
-                Command = new Command(async () =>
-                {
-                    if (kind == ArtifactHelper.Voice)
-                    {
-                        await DisplayAlert("语音成果", "录音先留着没做，现在只能用文字或图片。", "好");
-                        return;
-                    }
-                    _kind = kind;
-                    PaintModes();
-                }),
-            });
-            grid.Add(lbl, 0, col);
-            _modeLabels[kind] = lbl;
-        }
 
         private void PaintModes()
         {
-            foreach (var kv in _modeLabels)
-            {
-                bool on = kv.Key == _kind;
-                kv.Value.BackgroundColor = on ? Color.FromArgb("#E8F1EA") : Color.FromArgb("#F7F6F2");
-                kv.Value.TextColor = on ? Color.FromArgb("#2F6B3C") : Muted;
-            }
-            _imageBox.IsVisible = _kind == ArtifactHelper.Image;
             bool hasImg = _imageBytes.Length > 0;
-            _preview.IsVisible = hasImg;
-            _imageHint.Text = hasImg
-                ? $"已选图片 · {_imageBytes.Length / 1024} KB（保存后随想法一起同步）"
-                : (_hadImage ? "已有一张图，不选就原样保留" : "选完图可以再改下面的说明");
-            if (hasImg) _preview.Source = ImageSource.FromStream(() => new MemoryStream(_imageBytes));
+            _imageBar.IsVisible = hasImg;
+            _editor.HeightRequest = hasImg ? 96 : 150;
+            _editor.Placeholder = _kind == ArtifactHelper.Image
+                ? "写一句这张图的说明"
+                : "贴 obsidian 链接，或写一句内容";
+
+            bool imgMode = _kind == ArtifactHelper.Image;
+            _imageBtn.BackgroundColor = imgMode ? GreenBg : SoftBg;
+            _imageBtn.TextColor = imgMode ? GreenInk : Ink;
+
+            if (hasImg)
+            {
+                _thumb.Source = ImageSource.FromStream(() => new MemoryStream(_imageBytes));
+                _imageHint.Text = $"已选图片 · {Math.Max(1, _imageBytes.Length / 1024)} KB";
+            }
         }
 
         private async Task LoadExistingAsync()
         {
             if (_idea.ArtifactKind != ArtifactHelper.Image) return;
             var existing = await _images.GetAsync(_idea.Id);
-            if (existing is null || existing.Jpeg.Length == 0) return;
-            _hadImage = true;
+            if (existing is null || existing.Jpeg.Length == 0)
+            {
+                // 标着图片却没有图（旧数据/同步缺图）：按文字态打开，避免保存时卡死在"还没选图"
+                _kind = ArtifactHelper.Text;
+                PaintModes();
+                return;
+            }
             _imageBytes = existing.Jpeg;
             _imageW = existing.Width;
             _imageH = existing.Height;
@@ -286,13 +310,14 @@ namespace PersonalHub.Client.Controls
             try
             {
                 var file = await Microsoft.Maui.Media.MediaPicker.Default.PickPhotoAsync();
-                if (file is null) return;   // 用户放弃选图，不是错误
+                if (file is null) return;   // 放弃选图，不是错误
 
                 using var stream = await file.OpenReadAsync();
                 var (bytes, w, h) = await ArtifactImageCompressor.CompressAsync(stream);
                 _imageBytes = bytes;
                 _imageW = w;
                 _imageH = h;
+                _kind = ArtifactHelper.Image;
                 PaintModes();
             }
             catch (Exception ex)
@@ -301,22 +326,29 @@ namespace PersonalHub.Client.Controls
             }
         }
 
-        private void Save()
+        private async void Save()
         {
-            if (_kind == ArtifactHelper.Image && _imageBytes.Length == 0)
+            try
             {
-                DisplayAlert("还没选图", "点「从相册选一张」挑一张，或者切回文字。", "好");
-                return;
-            }
+                if (_kind == ArtifactHelper.Image && _imageBytes.Length == 0)
+                {
+                    await DisplayAlert("还没选图", "点下面的「图片」从相册选一张，或者直接写文字。", "好");
+                    return;
+                }
 
-            Finish(new ArtifactDraft
+                Finish(new ArtifactDraft
+                {
+                    Kind = _kind,
+                    Text = (_editor.Text ?? string.Empty).Trim(),
+                    ImageBytes = _imageBytes,
+                    Width = _imageW,
+                    Height = _imageH,
+                });
+            }
+            catch
             {
-                Kind = _kind,
-                Text = (_editor.Text ?? string.Empty).Trim(),
-                ImageBytes = _imageBytes,
-                Width = _imageW,
-                Height = _imageH,
-            });
+                // 弹层已关或页面已退：忽略
+            }
         }
 
         private void Finish(ArtifactDraft? result)
