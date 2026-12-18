@@ -97,6 +97,11 @@ namespace personalHub.Server.Data
             Conn.CreateTable<QuestionRow>();
             Conn.CreateTable<AnswerRow>();
 
+            // R43：复盘本。母表 reviews + 四段条目 review_items + 对话 chat_turns。
+            Conn.CreateTable<ReviewRow>();
+            Conn.CreateTable<ReviewItemRow>();
+            Conn.CreateTable<ChatTurnRow>();
+
             // R9：想法关系（衍生 / 矛盾）。新表，CreateTable 就是完整建表语句。
             Conn.CreateTable<IdeaLinkRow>();
         }

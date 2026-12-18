@@ -780,6 +780,112 @@ message ListAnswersRequest {
 message AnswerList { repeated Answer answers = 1; }
 
 // =====================
+// 复盘本（R43）：一题多聊，四段结构化
+// =====================
+// 三张表：reviews(一次复盘) / review_items(四段下的文字条目) / chat_turns(和 AI 的对话轮次)。
+// 图片只占位（能传能存能显示，AI 不读内容），走 bytes 二进制（同 R39）。
+service ReviewService {
+    rpc UploadReviews (UploadReviewsRequest) returns (UploadReviewsResponse);
+    rpc ListReviews (ListReviewsRequest) returns (ReviewList);
+    rpc UploadReviewItems (UploadReviewItemsRequest) returns (UploadReviewItemsResponse);
+    rpc ListReviewItems (ListReviewItemsRequest) returns (ReviewItemList);
+    rpc UploadChatTurns (UploadChatTurnsRequest) returns (UploadChatTurnsResponse);
+    rpc ListChatTurns (ListChatTurnsRequest) returns (ChatTurnList);
+    // AI 对话：客户端带整段对话历史 + 可选上下文，服务端无状态，返回下一问 + 分拣条目。
+    rpc ChatReview (ChatReviewRequest) returns (ChatReviewReply);
+}
+
+message Review {
+    optional string id = 1;
+    optional string title = 2;
+    optional int32 status = 3 [default = 0];   // 0 进行中 / 1 已完成
+    optional int64 created_at = 4;
+    optional int64 updated_at = 5;
+    optional bool deleted = 6 [default = false];
+}
+message UploadReviewsRequest { repeated Review reviews = 1; }
+message UploadReviewsResponse {
+    optional int32 accepted_count = 1 [default = 0];
+    repeated string failed_ids = 2;
+    optional string error_msg = 3;
+}
+message ListReviewsRequest {
+    optional int64 from = 1;
+    optional int64 to = 2;
+    optional bool include_deleted = 3 [default = false];
+}
+message ReviewList { repeated Review reviews = 1; }
+
+message ReviewItem {
+    optional string id = 1;
+    optional string review_id = 2;
+    optional int32 section = 3;               // 0 目标 / 1 事实 / 2 差距 / 3 下一步
+    optional int32 sort_order = 4 [default = 0];
+    optional string title = 5;
+    optional string text = 6;
+    optional int64 created_at = 7;
+    optional int64 updated_at = 8;
+    optional bool deleted = 9 [default = false];
+}
+message UploadReviewItemsRequest { repeated ReviewItem items = 1; }
+message UploadReviewItemsResponse {
+    optional int32 accepted_count = 1 [default = 0];
+    repeated string failed_ids = 2;
+    optional string error_msg = 3;
+}
+message ListReviewItemsRequest {
+    optional string review_id = 1;
+    optional int64 from = 2;
+    optional int64 to = 3;
+    optional bool include_deleted = 4 [default = false];
+}
+message ReviewItemList { repeated ReviewItem items = 1; }
+
+message ChatTurn {
+    optional string id = 1;
+    optional string review_id = 2;
+    optional int32 role = 3;                  // 0 我 / 1 AI
+    optional string text = 4;
+    optional int32 image_mark = 5 [default = 0]; // 0 无图 / 1 有图（别叫 has_image：proto2 会跟 bytes 字段的 HasImage 撞名）
+    optional bytes image = 6;                 // 占位用，AI 不读内容
+    optional int64 created_at = 7;
+    optional int64 updated_at = 8;
+    optional bool deleted = 9 [default = false];
+}
+message UploadChatTurnsRequest { repeated ChatTurn turns = 1; }
+message UploadChatTurnsResponse {
+    optional int32 accepted_count = 1 [default = 0];
+    repeated string failed_ids = 2;
+    optional string error_msg = 3;
+}
+message ListChatTurnsRequest {
+    optional string review_id = 1;
+    optional int64 from = 2;
+    optional int64 to = 3;
+    optional bool include_deleted = 4 [default = false];
+}
+message ChatTurnList { repeated ChatTurn turns = 1; }
+
+// AI 对话请求：对话历史（role+text）+ 已填四段 + 用户可选带的上下文（想法/事件卡原文）。
+message ChatReviewRequest {
+    repeated ChatTurn history = 1;
+    repeated ReviewItem filled_items = 2;
+    repeated string context_lines = 3;        // 客户端摘的相关想法/记录原文，服务端不查库
+}
+message AiItemDraft {
+    optional int32 section = 1;
+    optional string title = 2;
+    optional string text = 3;
+}
+message ChatReviewReply {
+    optional bool ok = 1;
+    optional string error_msg = 2;
+    optional int32 next_section = 3;          // 下一问对应哪段；-1 = 聊完了
+    optional string next_question = 4;        // 下一问的话术
+    repeated AiItemDraft items = 5;           // 本轮从用户原话里摘出的条目
+}
+
+// =====================
 // 想法关系（R9）
 // =====================
 // 想法之间只有两种边，刻意不再细分（豆包那七种砍完剩下的）：

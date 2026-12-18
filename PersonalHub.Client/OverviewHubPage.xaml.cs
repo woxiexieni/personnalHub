@@ -26,14 +26,15 @@ namespace PersonalHub.Client
             PieceSettings pieces,
             SysConfigParam sysConfig,
             TodoService todos,
-            QuestionService questions)
+            QuestionService questions,
+            ReviewService reviews)
         {
             InitializeComponent();
 
             _segments = segments;
             _pieces = pieces;
             _sysConfig = sysConfig;
-            _items = OverviewCatalog.Build(expenses, blocks, goals, todos, questions);
+            _items = OverviewCatalog.Build(expenses, blocks, goals, todos, questions, reviews);
             BindableLayout.SetItemsSource(ViewRows, _items);
         }
 

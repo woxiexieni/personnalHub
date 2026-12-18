@@ -457,6 +457,91 @@ namespace PersonalHub.Client.Services
         }
     }
 
+    /// <summary>复盘母表上传器（R43）。</summary>
+    public sealed class ReviewUploader : IRecordUploader<LocalReview>
+    {
+        private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
+        private readonly ServerConnection _conn;
+        public ReviewUploader(ServerConnection conn) => _conn = conn;
+        public string DisplayName => "复盘";
+
+        public async Task<UploadOutcome> UploadAsync(IReadOnlyList<LocalReview> items, CancellationToken ct = default)
+        {
+            if (items.Count == 0) return UploadOutcome.Empty;
+            await _conn.EnsureAsync().ConfigureAwait(false);
+            var request = new UploadReviewsRequest();
+            request.Reviews.AddRange(items.Select(x => x.ToProto()));
+            var resp = await _conn.NewReviewClient()
+                .UploadReviewsAsync(request, deadline: DateTime.UtcNow.Add(UploadTimeout), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return new UploadOutcome
+            {
+                Accepted = resp.AcceptedCount, FailedIds = resp.FailedIds.ToArray(),
+                ErrorMsg = string.IsNullOrEmpty(resp.ErrorMsg) ? null : resp.ErrorMsg,
+            };
+        }
+    }
+
+    /// <summary>复盘四段条目上传器（R43）。</summary>
+    public sealed class ReviewItemUploader : IRecordUploader<LocalReviewItem>
+    {
+        private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
+        private readonly ServerConnection _conn;
+        public ReviewItemUploader(ServerConnection conn) => _conn = conn;
+        public string DisplayName => "复盘条目";
+
+        public async Task<UploadOutcome> UploadAsync(IReadOnlyList<LocalReviewItem> items, CancellationToken ct = default)
+        {
+            if (items.Count == 0) return UploadOutcome.Empty;
+            await _conn.EnsureAsync().ConfigureAwait(false);
+            var request = new UploadReviewItemsRequest();
+            request.Items.AddRange(items.Select(x => x.ToProto()));
+            var resp = await _conn.NewReviewClient()
+                .UploadReviewItemsAsync(request, deadline: DateTime.UtcNow.Add(UploadTimeout), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return new UploadOutcome
+            {
+                Accepted = resp.AcceptedCount, FailedIds = resp.FailedIds.ToArray(),
+                ErrorMsg = string.IsNullOrEmpty(resp.ErrorMsg) ? null : resp.ErrorMsg,
+            };
+        }
+    }
+
+    /// <summary>复盘对话轮次上传器（R43）：图片按条装载（占位，AI 不读）。</summary>
+    public sealed class ChatTurnUploader : IRecordUploader<LocalChatTurn>
+    {
+        private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
+        private readonly ServerConnection _conn;
+        private readonly ReviewChatImageStore _images;
+        public ChatTurnUploader(ServerConnection conn, ReviewChatImageStore images)
+        {
+            _conn = conn; _images = images;
+        }
+        public string DisplayName => "复盘对话";
+
+        public async Task<UploadOutcome> UploadAsync(IReadOnlyList<LocalChatTurn> items, CancellationToken ct = default)
+        {
+            if (items.Count == 0) return UploadOutcome.Empty;
+            await _conn.EnsureAsync().ConfigureAwait(false);
+            foreach (var t in items)
+            {
+                if (t.HasImage == 0) continue;
+                var img = await _images.GetAsync(t.Id).ConfigureAwait(false);
+                t.ImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+            }
+            var request = new UploadChatTurnsRequest();
+            request.Turns.AddRange(items.Select(x => x.ToProto()));
+            var resp = await _conn.NewReviewClient()
+                .UploadChatTurnsAsync(request, deadline: DateTime.UtcNow.Add(UploadTimeout), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return new UploadOutcome
+            {
+                Accepted = resp.AcceptedCount, FailedIds = resp.FailedIds.ToArray(),
+                ErrorMsg = string.IsNullOrEmpty(resp.ErrorMsg) ? null : resp.ErrorMsg,
+            };
+        }
+    }
+
     /// <summary>
     /// 想法关系上传器：LocalIdeaLink 列表 → UploadIdeaLinksRequest → IdeaLinkService.UploadIdeaLinks。
     ///

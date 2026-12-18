@@ -44,7 +44,8 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalBlock> blocks,
             LocalRecordStore<LocalGoal> goals,
             TodoService todos,
-            QuestionService questions)
+            QuestionService questions,
+            ReviewService reviews)
         {
             return new List<DirectoryItem>
             {
@@ -85,6 +86,19 @@ namespace PersonalHub.Client.Services
                             (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - recent.LastAnsweredAt) / 86400000L);
                         string when = days == 0 ? "今天" : days == 1 ? "昨天" : $"{days} 天前";
                         return $"{rows.Count} 个问题 · 最近回答 {when}";
+                    }),
+
+                // 复盘本（R43）：跟问题本并列的"回头看"入口。四段结构化 + 和 AI 聊着生成。
+                new(
+                    title: "复盘本",
+                    subtitle: "和 AI 聊一次，把事理成目标 / 事实 / 差距 / 下一步",
+                    icon: "🧭",
+                    route: RecordCatalog.ReviewRoute,
+                    summaryProvider: async () =>
+                    {
+                        var rows = await reviews.ListAsync().ConfigureAwait(false);
+                        if (rows.Count == 0) return null;
+                        return $"{rows.Count} 次复盘";
                     }),
 
                 new(

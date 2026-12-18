@@ -93,6 +93,9 @@ namespace PersonalHub.Client.Services
         // 问题本（R41）：一题多答，母表 + 回答共用这一个 service。
         public Personalhub.QuestionService.QuestionServiceClient NewQuestionClient() => new(Channel);
 
+        // 复盘本（R43）：三张表 + AI 对话共用这一个 service。
+        public Personalhub.ReviewService.ReviewServiceClient NewReviewClient() => new(Channel);
+
         // 想法关系（R9）：衍生 / 矛盾边，上传 + 恢复。
         public Personalhub.IdeaLinkService.IdeaLinkServiceClient NewIdeaLinkClient() => new(Channel);
 

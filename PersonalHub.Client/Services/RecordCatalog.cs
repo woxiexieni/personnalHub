@@ -75,6 +75,12 @@ namespace PersonalHub.Client.Services
         /// <summary>R41：问题本详情路由（带 ?id=）。从列表点问题进，不在目录里。</summary>
         public const string QuestionDetailRoute = "question/detail";
 
+        /// <summary>R43：复盘列表路由（四段结构化 + AI 对话），从概览卡片进。</summary>
+        public const string ReviewRoute = "review/list";
+
+        /// <summary>R43：复盘对话路由（带 ?reviewId= 为续聊，空为新建）。不在目录里。</summary>
+        public const string ReviewChatRoute = "review/chat";
+
         public static List<DirectoryItem> Build(
             LocalRecordStore<LocalRecord> expenses,
             LocalRecordStore<ThingRecord> things,

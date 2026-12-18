@@ -88,6 +88,13 @@ namespace PersonalHub.Client.Services
 
     public sealed record AiEventResult(bool Ok, string Message, List<AiEventDraft> Events, List<AiEventRoute> Routes);
 
+    /// <summary>复盘对话的一条分拣条目（服务端已校验：只从原话摘）。</summary>
+    public sealed record AiReviewItem(int Section, string Title, string Text);
+
+    /// <summary>复盘对话结果：下一问 + 本轮摘出的条目。NextSection=-1 表示聊完。</summary>
+    public sealed record AiReviewChatResult(
+        bool Ok, string Message, int NextSection, string NextQuestion, List<AiReviewItem> Items);
+
     /// <summary>
     /// AI 助手的客户端入口：gRPC → 服务端 → DeepSeek，外加上「当天缓存」与「失败静默」。
     ///
@@ -594,6 +601,54 @@ namespace PersonalHub.Client.Services
             catch (Exception ex)
             {
                 return (false, "调用失败：" + ex.Message, new());
+            }
+        }
+
+        // ============================================================
+        // D. 复盘对话（R43）：一次一问 + 四段分拣。用户主动发一轮才调一次，不缓存。
+        // ============================================================
+
+        /// <summary>
+        /// history: (role 0我/1AI, text) 列表；filled: 已填条目；context: 客户端摘的相关记录原文。
+        /// 服务端无状态，全部随请求带过去；失败返回 Ok=false，页面把这句当用户原话留着。
+        /// </summary>
+        public async Task<AiReviewChatResult> ChatReviewAsync(
+            IEnumerable<(int Role, string Text)> history,
+            IEnumerable<(int Section, string Title, string Text)> filled,
+            IEnumerable<string> context,
+            CancellationToken ct = default)
+        {
+            try
+            {
+                if (!await _conn.EnsureAsync().ConfigureAwait(false))
+                    return new AiReviewChatResult(false, "暂时连不上服务端", -1, string.Empty, new());
+
+                var request = new ChatReviewRequest();
+                foreach (var (role, text) in history)
+                    request.History.Add(new ChatTurn { Role = role, Text = text });
+                foreach (var (section, title, text) in filled)
+                    request.FilledItems.Add(new ReviewItem { Section = section, Title = title, Text = text });
+                foreach (var line in context)
+                    if (!string.IsNullOrWhiteSpace(line)) request.ContextLines.Add(line);
+
+                var resp = await _conn.NewReviewClient()
+                    .ChatReviewAsync(request, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: ct)
+                    .ConfigureAwait(false);
+
+                if (!resp.Ok)
+                    return new AiReviewChatResult(false,
+                        string.IsNullOrEmpty(resp.ErrorMsg) ? "这次没整理出来" : resp.ErrorMsg,
+                        -1, string.Empty, new());
+
+                var items = resp.Items
+                    .Select(x => new AiReviewItem(x.Section, x.Title ?? string.Empty, x.Text ?? string.Empty))
+                    .ToList();
+                return new AiReviewChatResult(true, string.Empty, resp.NextSection,
+                    resp.NextQuestion ?? string.Empty, items);
+            }
+            catch (Exception ex)
+            {
+                return new AiReviewChatResult(false, "调用失败：" + ex.Message, -1, string.Empty, new());
             }
         }
 

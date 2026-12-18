@@ -1,0 +1,147 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>复盘 · 12-18</title>
+<style>
+  :root{
+    --paper:#FAF8F3; --card:#FFFFFF; --ink:#2C2C2A; --muted:#78766E; --faint:#9A9890;
+    --blue:#185FA5; --blue-bg:rgba(24,95,165,.07);
+    --amber:#A35C0B; --amber-bg:rgba(179,124,23,.08);
+    --green:#3B6D11; --green-bg:rgba(59,109,17,.08);
+    --line:rgba(44,44,42,.10);
+  }
+  *{box-sizing:border-box}
+  body{margin:0;padding:36px 18px 72px;background:var(--paper);color:var(--ink);
+       font-family:-apple-system,BlinkMacSystemFont,"Segoe UI","PingFang SC","Microsoft YaHei",sans-serif;
+       line-height:1.75;-webkit-font-smoothing:antialiased}
+  .wrap{max-width:720px;margin:0 auto}
+  .top{border-bottom:1px solid var(--line);padding-bottom:22px;margin-bottom:30px}
+  .kicker{font-size:12px;letter-spacing:.08em;color:var(--faint);margin-bottom:10px}
+  h1{font-size:26px;line-height:1.35;margin:0 0 8px;font-weight:600}
+  .sub{font-size:13px;color:var(--muted);margin:0}
+  .q{border:1px solid var(--line);border-radius:14px;background:var(--card);
+     padding:22px 24px;margin-bottom:18px}
+  .qtag{display:inline-block;font-size:12px;font-weight:600;color:var(--blue);
+        background:var(--blue-bg);border-radius:20px;padding:3px 12px;margin-bottom:14px}
+  .q h2{font-size:17px;margin:0 0 14px;font-weight:600}
+  ul{margin:0;padding-left:20px}li{margin:7px 0;font-size:14px}
+  .two{display:grid;grid-template-columns:1fr 1fr;gap:16px}
+  .col{border-radius:12px;padding:16px 18px}
+  .col.fact{background:var(--blue-bg)}
+  .col.feel{background:var(--amber-bg)}
+  .col h3{font-size:13px;margin:0 0 12px;font-weight:600}
+  .col.fact h3{color:var(--blue)}.col.feel h3{color:var(--amber)}
+  .col ul{padding-left:18px}.col li{font-size:13px;margin:6px 0}
+  .timeline{list-style:none;padding-left:0}
+  .timeline li{padding-left:0;font-size:13px;margin:5px 0;color:#4a4a46}
+  .note{font-size:12px;color:var(--faint);margin-top:14px;padding-top:12px;border-top:1px dashed var(--line)}
+  .steps{counter-reset:s;list-style:none;padding-left:0;margin:0}
+  .steps li{position:relative;padding-left:34px;margin:12px 0;font-size:14px}
+  .steps li::before{counter-increment:s;content:counter(s);position:absolute;left:0;top:1px;
+    width:22px;height:22px;border-radius:50%;background:var(--amber-bg);color:var(--amber);
+    font-size:12px;font-weight:600;display:flex;align-items:center;justify-content:center}
+  .steps b{font-weight:600}
+  .concl{background:var(--green-bg);border-left:3px solid var(--green);border-radius:10px;
+         padding:16px 20px;margin-top:18px;font-size:15px;line-height:1.7}
+  .concl .lbl{font-size:12px;color:var(--green);font-weight:600;display:block;margin-bottom:6px}
+  .blank{border:1.5px dashed var(--line);border-radius:12px;padding:22px 24px;
+         color:var(--faint);font-size:13px;text-align:center}
+  .foot{margin-top:34px;padding-top:20px;border-top:1px solid var(--line);
+        font-size:13px;color:var(--muted)}
+  .foot p{margin:8px 0}
+  .foot code{background:var(--blue-bg);color:var(--blue);padding:2px 7px;border-radius:5px;font-size:12px}
+  @media(max-width:560px){.two{grid-template-columns:1fr}h1{font-size:22px}.q{padding:18px}}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+  <div class="top">
+    <div class="kicker">第一次真实复盘 · 2026-12-18</div>
+    <h1>我到底要不要再找她？</h1>
+    <p class="sub">一次复盘，四个问题。你只做了"回答问题"这一件事——下面是它自动留下的东西。</p>
+  </div>
+
+  <div class="q">
+    <span class="qtag">第 1 问 · 原本想做成啥</span>
+    <h2>动机链</h2>
+    <ul>
+      <li>去贵阳是想挽回她。</li>
+      <li>做了最坏的打算——她可能见都不见我。</li>
+      <li>还是去了，因为不想留遗憾。</li>
+      <li>根：很多年前有次恋爱，我没去找她，这事一直搁在心里。这次想换个活法。</li>
+    </ul>
+    <div class="note">这不是冲动。是一条清清楚楚的动机：曾经因为"没去"后悔过一次，这次不想再来一遍。</div>
+  </div>
+
+  <div class="q">
+    <span class="qtag">第 2 问 · 实际发生了啥</span>
+    <h2>事实和感受，分两堆摆</h2>
+    <div class="two">
+      <div class="col fact">
+        <h3>事实 · 放录像</h3>
+        <ul class="timeline">
+          <li>12·03 她提分手。我挽留，说了很过分的话。</li>
+          <li>纠结了一个周末，要不要去找她。</li>
+          <li>上周末去了贵阳，花了一千多。</li>
+          <li>她问"我是不是很闲"。</li>
+          <li>我想等她 10 点下班，见一面。</li>
+          <li>她推脱，说有事，让我在贵阳玩玩就回去。</li>
+          <li>我没愿意。知道她店在哪，在门口犹豫很久，鼓起勇气进去。</li>
+          <li>她眼神不耐烦，说"无语至极"，说我不顾她感受、给她压力。</li>
+          <li>我在抖音回她："别糟蹋我的喜欢。我喜欢你，可你这样子对我。"</li>
+          <li>她道歉了。</li>
+          <li>晚上准备玩偶、奶茶等她下班；提前去，冷风里站了快一个小时。</li>
+          <li>晚上等到她，一起吃饭。她几乎全程玩手机，拒绝沟通。</li>
+          <li>她说"该说的手机上都说了""不可能就是不可能了"。</li>
+          <li>我生气，说了狠话："我被她上了一课""她不配"。</li>
+        </ul>
+      </div>
+      <div class="col feel">
+        <h3>感受 · 你心里起的</h3>
+        <ul>
+          <li>委屈</li>
+          <li>尴尬</li>
+          <li>不公平</li>
+          <li>"她不配"（气话）</li>
+          <li>自我感动</li>
+          <li>"我当时已经不是在解决问题了"</li>
+          <li>"我可能是和自己心中那个人谈恋爱，她也没那么好"</li>
+        </ul>
+        <div class="note">你在叙述里三次跳出来看了自己。这三句，比气话值钱十倍。</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="q">
+    <span class="qtag">第 3 问 · 差在哪</span>
+    <h2>你自己说出来的，三层</h2>
+    <ol class="steps">
+      <li><b>行为层：「自我感动」</b><br>我做的那些事——玩偶、奶茶、冷风里站一小时——是在感动自己。</li>
+      <li><b>状态层：「我不是在解决问题了」</b><br>我当时的状态，已经不是来谈事的，是在发泄。</li>
+      <li><b>根：「我在和自己心中那个人谈恋爱」</b><br>我爱的不是站在面前的她，是我脑子里那个"应该会回头的她"。她不接我的剧本，我就崩了。</li>
+    </ol>
+    <div class="concl">
+      <span class="lbl">你确认的结果</span>
+      我差在——用付出换回应，越被拒越加码；而驱动这个加码的，是我脑子里那个"应该会回头的她"，不是真实的她。
+    </div>
+  </div>
+
+  <div class="q">
+    <span class="qtag">第 4 问 · 下次改一个动作</span>
+    <h2>还空着</h2>
+    <div class="blank">这次没写。不是漏了——是你还没到那一步。<br>想到了，随时补一句。那就是这条问题的第 2 次回答。</div>
+  </div>
+
+  <div class="foot">
+    <p>这是<b>第 1 条回答</b>。以后每次回想又想明白一点，就再加一条——日期不同、想法变了，都留着，不覆盖。</p>
+    <p>按你要的联动：事实句 → 事件卡，判断句 → 评价池，"下次改什么" → 待办。<br>
+       这次先只把记录落下来；分流的事，等你真的用过一次再说。</p>
+    <p style="color:var(--faint)">你说不清的时候不用硬想——找个搭子，一句一句问着说，说着说着就清楚了。今天这份就是这么来的。</p>
+  </div>
+
+</div>
+</body>
+</html>

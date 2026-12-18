@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.ReviewChatPage"
+             Title="和 AI 复盘">
+
+    <Grid RowDefinitions="Auto,*,Auto" Padding="16,12">
+        <VerticalStackLayout Grid.Row="0" Spacing="2">
+            <Entry x:Name="TitleEntry" Placeholder="给这次复盘起个标题（可留空）"
+                   FontSize="15" Margin="0,0,0,4"/>
+            <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
+                <Label Grid.Column="0" Text="让 AI 参考我的记录（想法 · 上次复盘）"
+                       FontSize="11" TextColor="#8A8A8E" VerticalOptions="Center"/>
+                <Switch x:Name="ContextSwitch" Grid.Column="1" IsToggled="True"
+                        OnColor="#185FA5" Scale="0.75"/>
+            </Grid>
+        </VerticalStackLayout>
+        <ScrollView x:Name="ChatScroll" Grid.Row="1" VerticalScrollBarVisibility="Never">
+            <VerticalStackLayout x:Name="ChatList" Spacing="10" Padding="0,4"/>
+        </ScrollView>
+        <VerticalStackLayout Grid.Row="2" Spacing="6" Padding="0,8,0,0">
+            <Grid ColumnDefinitions="Auto,*,Auto,Auto" ColumnSpacing="8">
+                <Button x:Name="VoiceBtn" Grid.Column="0" Text="🎤" FontSize="16" WidthRequest="42"
+                        BackgroundColor="#F1EFE8" TextColor="#8A8A8E" Clicked="OnVoiceClicked"/>
+                <Entry x:Name="Input" Grid.Column="1" Placeholder="随口说，说完点发送" FontSize="15"
+                       Completed="OnInputCompleted"/>
+                <Button x:Name="ImageBtn" Grid.Column="2" Text="🖼" FontSize="16" WidthRequest="42"
+                        BackgroundColor="#F1EFE8" TextColor="#2C2C2A" Clicked="OnImageClicked"/>
+                <Button x:Name="SendBtn" Grid.Column="3" Text="发送" FontSize="14" WidthRequest="60"
+                        Clicked="OnSendClicked"/>
+            </Grid>
+            <Label x:Name="StatusLabel" Text="" FontSize="11" TextColor="#8A8A8E" IsVisible="False"/>
+        </VerticalStackLayout>
+    </Grid>
+</ContentPage>

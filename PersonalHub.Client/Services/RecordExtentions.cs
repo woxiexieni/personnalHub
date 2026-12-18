@@ -393,6 +393,56 @@ namespace Personalhub
         };
 
         // ============================================================
+        // R43：复盘本（四段 + 对话）
+        // ============================================================
+
+        public static Review ToProto(this LocalReview r) => new()
+        {
+            Id = r.Id, Title = r.Title ?? string.Empty, Status = r.Status,
+            CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt == 0 ? r.CreatedAt : r.UpdatedAt,
+            Deleted = r.Deleted,
+        };
+        public static LocalReview ToLocalReview(this Review r) => new()
+        {
+            Id = r.Id, Title = r.Title ?? string.Empty, Status = r.Status,
+            CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt == 0 ? r.CreatedAt : r.UpdatedAt,
+            Deleted = r.Deleted,
+        };
+
+        public static ReviewItem ToProto(this LocalReviewItem i) => new()
+        {
+            Id = i.Id, ReviewId = i.ReviewId ?? string.Empty, Section = i.Section,
+            SortOrder = i.SortOrder, Title = i.Title ?? string.Empty, Text = i.Text ?? string.Empty,
+            CreatedAt = i.CreatedAt, UpdatedAt = i.UpdatedAt == 0 ? i.CreatedAt : i.UpdatedAt,
+            Deleted = i.Deleted,
+        };
+        public static LocalReviewItem ToLocalReviewItem(this ReviewItem i) => new()
+        {
+            Id = i.Id, ReviewId = i.ReviewId ?? string.Empty, Section = i.Section,
+            SortOrder = i.SortOrder, Title = i.Title ?? string.Empty, Text = i.Text ?? string.Empty,
+            CreatedAt = i.CreatedAt, UpdatedAt = i.UpdatedAt == 0 ? i.CreatedAt : i.UpdatedAt,
+            Deleted = i.Deleted,
+        };
+
+        /// <summary>对话轮次 → proto。图片本体走瞬态字段（[Ignore]）映射成 bytes。</summary>
+        public static ChatTurn ToProto(this LocalChatTurn t) => new()
+        {
+            Id = t.Id, ReviewId = t.ReviewId ?? string.Empty, Role = t.Role,
+            Text = t.Text ?? string.Empty, ImageMark = t.HasImage,
+            Image = Google.Protobuf.ByteString.CopyFrom(t.ImageBytes ?? Array.Empty<byte>()),
+            CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt == 0 ? t.CreatedAt : t.UpdatedAt,
+            Deleted = t.Deleted,
+        };
+        public static LocalChatTurn ToLocalChatTurn(this ChatTurn t) => new()
+        {
+            Id = t.Id, ReviewId = t.ReviewId ?? string.Empty, Role = t.Role,
+            Text = t.Text ?? string.Empty, HasImage = t.ImageMark,
+            ImageBytes = t.Image?.ToByteArray() ?? Array.Empty<byte>(),
+            CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt == 0 ? t.CreatedAt : t.UpdatedAt,
+            Deleted = t.Deleted,
+        };
+
+        // ============================================================
         // R41：问题本（一题多答）
         // ============================================================
 

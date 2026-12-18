@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.ReviewListPage"
+             Title="复盘本">
+
+    <Grid>
+        <ScrollView x:Name="Scroll">
+            <VerticalStackLayout Padding="20,16" Spacing="12" MaximumWidthRequest="720">
+                <Label Text="想到就复盘，四段理清楚：目标 / 事实 / 差距 / 下一步。"
+                       FontSize="12" TextColor="{StaticResource Gray500}"/>
+                <VerticalStackLayout x:Name="Rows" Spacing="12"/>
+                <Label x:Name="EmptyLabel"
+                       Text="还没有复盘。点右上角 ＋ 和 AI 聊一次，聊完自动生成四段。"
+                       FontSize="13" TextColor="{StaticResource Gray500}" IsVisible="False"/>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

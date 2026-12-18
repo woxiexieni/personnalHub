@@ -52,6 +52,10 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalAnswer> _answers;
         private readonly ArtifactImageStore _artifactImages;
         private readonly AnswerImageStore _answerImages;
+        private readonly LocalRecordStore<LocalReview> _reviews;
+        private readonly LocalRecordStore<LocalReviewItem> _reviewItems;
+        private readonly LocalRecordStore<LocalChatTurn> _chatTurns;
+        private readonly ReviewChatImageStore _chatImages;
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         public RestoreService(
@@ -70,7 +74,11 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalQuestion> questions,
             LocalRecordStore<LocalAnswer> answers,
             ArtifactImageStore artifactImages,
-            AnswerImageStore answerImages)
+            AnswerImageStore answerImages,
+            LocalRecordStore<LocalReview> reviews,
+            LocalRecordStore<LocalReviewItem> reviewItems,
+            LocalRecordStore<LocalChatTurn> chatTurns,
+            ReviewChatImageStore chatImages)
         {
             _conn = conn;
             _records = records;
@@ -88,6 +96,10 @@ namespace PersonalHub.Client.Services
             _answers = answers;
             _artifactImages = artifactImages;
             _answerImages = answerImages;
+            _reviews = reviews;
+            _reviewItems = reviewItems;
+            _chatTurns = chatTurns;
+            _chatImages = chatImages;
         }
 
         /// <summary>本地这台设备一共存了多少条（八类合计）。0 = 全新的空设备。</summary>
@@ -105,7 +117,10 @@ namespace PersonalHub.Client.Services
                  + await _problems.CountAllAsync().ConfigureAwait(false)
                  + await _ideaLinks.CountAllAsync().ConfigureAwait(false)
                  + await _questions.CountAllAsync().ConfigureAwait(false)
-                 + await _answers.CountAllAsync().ConfigureAwait(false);
+                 + await _answers.CountAllAsync().ConfigureAwait(false)
+                 + await _reviews.CountAllAsync().ConfigureAwait(false)
+                 + await _reviewItems.CountAllAsync().ConfigureAwait(false)
+                 + await _chatTurns.CountAllAsync().ConfigureAwait(false);
         }
 
         /// <summary>
@@ -309,6 +324,49 @@ namespace PersonalHub.Client.Services
                             AnswerId = row.Id,
                             Jpeg = row.ArtifactImageBytes,
                             UpdatedAt = row.UpdatedAt,
+                        }).ConfigureAwait(false);
+                    }
+                    return rows;
+                }, now, ct).ConfigureAwait(false));
+
+                // ---- 复盘本（R43）：母表 + 四段条目 + 对话轮次 ----
+                lines.Add(await StepAsync("复盘", _reviews, progress, async c =>
+                {
+                    var r = await _conn.NewReviewClient()
+                        .ListReviewsAsync(new ListReviewsRequest
+                        {
+                            From = EpochFrom, To = to, IncludeDeleted = false,
+                        }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
+                        .ConfigureAwait(false);
+                    return r.Reviews.Select(x => x.ToLocalReview()).ToList();
+                }, now, ct).ConfigureAwait(false));
+
+                lines.Add(await StepAsync("复盘条目", _reviewItems, progress, async c =>
+                {
+                    var r = await _conn.NewReviewClient()
+                        .ListReviewItemsAsync(new ListReviewItemsRequest
+                        {
+                            From = EpochFrom, To = to, IncludeDeleted = false,
+                        }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
+                        .ConfigureAwait(false);
+                    return r.Items.Select(x => x.ToLocalReviewItem()).ToList();
+                }, now, ct).ConfigureAwait(false));
+
+                lines.Add(await StepAsync("复盘对话", _chatTurns, progress, async c =>
+                {
+                    var r = await _conn.NewReviewClient()
+                        .ListChatTurnsAsync(new ListChatTurnsRequest
+                        {
+                            From = EpochFrom, To = to, IncludeDeleted = false,
+                        }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
+                        .ConfigureAwait(false);
+                    var rows = r.Turns.Select(x => x.ToLocalChatTurn()).ToList();
+                    foreach (var row in rows)
+                    {
+                        if (row.ImageBytes.Length == 0) continue;
+                        await _chatImages.SaveAsync(new ChatImage
+                        {
+                            TurnId = row.Id, Jpeg = row.ImageBytes, UpdatedAt = row.UpdatedAt,
                         }).ConfigureAwait(false);
                     }
                     return rows;

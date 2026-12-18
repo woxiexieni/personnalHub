@@ -1058,5 +1058,60 @@ namespace personalHub.Server.Ai
 
             return list;
         }
+
+        // ============================================================
+        // R43：复盘对话（一次一问 + 从原话里摘四段）
+        // 纪律：只搬运用户原话，不替他下结论、不建议、不诊断；金句摘不出就空着。
+        // ============================================================
+
+        public static (string System, string User) ReviewChat(
+            string history, string filledItems, string context)
+        {
+            string system = string.Join("\n", new[]
+            {
+                "你是复盘搭子，只做两件事：一次问一个问题；把用户刚说的话分拣进四段。",
+                "四段编号：0 目标（原本想做成啥）/ 1 事实（实际发生了啥，只写客观事实）/ 2 差距（差在哪）/ 3 下一步（下次改一个具体动作）。",
+                "红线，违反即失败：",
+                "1. 绝不替用户下结论、不写建议、不安慰、不诊断、不评价他对不对。",
+                "2. items 里的 text 必须是从用户原话里搬运或压缩来的，禁止补写没说过的事实。金句（自我观察）只在用户原话里确实有那种表达时才摘，摘不出就不给。",
+                "3. 一次只问一个问题：next_question 只有一个问句，不要连发多个问题。",
+                "4. 严格按顺序推进：先问 0 目标，再 1 事实，再 2 差距，最后 3 下一步。已填的段不再重复问。",
+                "5. 四段都问过之后，next_section = -1，next_question 留空，表示可以收尾。",
+                "6. 只输出 JSON：{\"next_section\":整数,\"next_question\":\"话术\",\"items\":[{\"section\":整数,\"title\":\"短标题\",\"text\":\"用户原话摘录\"}]}。",
+                "7. items 里 title 是这段的小类（事实下面可写 做的事/情绪/态度 这类），由你根据原话起；text 必须来自原话。没有可摘的就给空数组。",
+            });
+            string user = string.Join("\n\n", new[]
+            {
+                "【对话历史（role 0=用户 1=你）】", history.Length == 0 ? "（空）" : history,
+                "【已填的四段条目】", filledItems.Length == 0 ? "（空）" : filledItems,
+                "【用户可选带的上下文（他的记录原文，仅供参考，不可当事实补进 items）】", context.Length == 0 ? "（空）" : context,
+                "现在请针对用户最后一句话，给出下一问和本轮可摘取的条目。",
+            });
+            return (system, user);
+        }
+
+        /// <summary>解析复盘对话回复：next_section / next_question / items（只留 text 非空项）。</summary>
+        public static (int NextSection, string NextQuestion, List<(int Section, string Title, string Text)> Items)
+            ParseReviewChat(string raw)
+        {
+            var items = new List<(int, string, string)>();
+            if (!TryRoot(raw, out var root)) return (-1, string.Empty, items);
+
+            int section = Int(root, "next_section");
+            string question = OneLine(Str(root, "next_question"), 200);
+            if (root.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in arr.EnumerateArray())
+                {
+                    int s = Int(el, "section");
+                    if (s < 0 || s > 3) continue;
+                    string title = OneLine(Str(el, "title"), 40);
+                    string text = (Str(el, "text") ?? string.Empty).Trim();
+                    if (text.Length == 0) continue;
+                    items.Add((s, title, text));
+                }
+            }
+            return (section, question, items);
+        }
     }
 }

@@ -85,6 +85,13 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton(new AnswerImageStore(dbPath));
             builder.Services.AddSingleton<QuestionService>();
 
+            // R43：复盘本（四段结构化 + 对话）。三张表 + 聊天图片 + 服务，全走同步。
+            builder.Services.AddSingleton(new LocalRecordStore<LocalReview>(dbPath));
+            builder.Services.AddSingleton(new LocalRecordStore<LocalReviewItem>(dbPath));
+            builder.Services.AddSingleton(new LocalRecordStore<LocalChatTurn>(dbPath));
+            builder.Services.AddSingleton(new ReviewChatImageStore(dbPath));
+            builder.Services.AddSingleton<ReviewService>();
+
             // R32：日历/待办（纯本地表 todo_rules / todo_checkins，不走同步四件套）。
             // 待办本体是想法；重复规则/奖励/打卡只留在本地，换机恢复没有意义。
             builder.Services.AddSingleton(new LocalRecordStore<LocalTodoRule>(dbPath));
@@ -114,6 +121,9 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<IRecordUploader<LocalProblem>, ProblemUploader>();
             builder.Services.AddSingleton<IRecordUploader<LocalIdeaLink>, IdeaLinkUploader>();
             builder.Services.AddSingleton<IRecordUploader<LocalQuestion>, QuestionUploader>();
+            builder.Services.AddSingleton<IRecordUploader<LocalReview>, ReviewUploader>();
+            builder.Services.AddSingleton<IRecordUploader<LocalReviewItem>, ReviewItemUploader>();
+            builder.Services.AddSingleton<IRecordUploader<LocalChatTurn>, ChatTurnUploader>();
             builder.Services.AddSingleton<IRecordUploader<LocalAnswer>, AnswerUploader>();
 
             // ===== 同步器：泛型只吃本地模型，所以一个类服务三种记录 =====
@@ -129,6 +139,9 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<RecordSyncService<LocalProblem>>();
             builder.Services.AddSingleton<RecordSyncService<LocalIdeaLink>>();
             builder.Services.AddSingleton<RecordSyncService<LocalQuestion>>();
+            builder.Services.AddSingleton<RecordSyncService<LocalReview>>();
+            builder.Services.AddSingleton<RecordSyncService<LocalReviewItem>>();
+            builder.Services.AddSingleton<RecordSyncService<LocalChatTurn>>();
             builder.Services.AddSingleton<RecordSyncService<LocalAnswer>>();
 
             // ===== 缓存层：最近 30 天镜像 + 今日汇总 + 分类 =====
@@ -197,6 +210,8 @@ namespace PersonalHub.Client
             builder.Services.AddTransient<TodoEntryPage>();     // 日历页 + 号 → 新增待办（R32）
             builder.Services.AddTransient<TodoDetailPage>();    // 日历页卡片 → 待办详情（R33）
             builder.Services.AddTransient<QuestionListPage>();  // 概览 → 问题本（R41）
+            builder.Services.AddTransient<ReviewListPage>();    // 概览 → 复盘本（R43）
+            builder.Services.AddTransient<ReviewChatPage>();    // 复盘列表 ＋ → 与 AI 对话（R43）
             builder.Services.AddTransient<QuestionDetailPage>(); // 问题本列表 → 问题详情/回答流（R41）
 
             var app = builder.Build();
@@ -223,6 +238,9 @@ namespace PersonalHub.Client
             app.Services.GetRequiredService<RecordSyncService<LocalProblem>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalIdeaLink>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalQuestion>>().Start();
+            app.Services.GetRequiredService<RecordSyncService<LocalReview>>().Start();
+            app.Services.GetRequiredService<RecordSyncService<LocalReviewItem>>().Start();
+            app.Services.GetRequiredService<RecordSyncService<LocalChatTurn>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalAnswer>>().Start();
 
             // R22：换库检测挂在所有同步器之后，订阅 ServerConnection.ServerChanged。
