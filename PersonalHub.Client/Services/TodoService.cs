@@ -460,10 +460,12 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
-                rules.TryGetValue(idea.Id, out var rule);
-                var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
-                if (!IsDueOn(r, dayKey, idea.Done)) continue;
-                result.Add(BuildCard(idea, r, checkins, dayKey));
+                // 只有走过「待办入口」（有 todo_rules 规则行）的才是待办。
+                // 想法库里随手记的「计划行动」只是想法（落在四象限 Ⅱ），没有规则行 ——
+                // 以前用 DefaultRule 把录入日当锚点，导致它凭空出现在今日待办（用户报的 bug）。
+                if (!rules.TryGetValue(idea.Id, out var rule)) continue;
+                if (!IsDueOn(rule, dayKey, idea.Done)) continue;
+                result.Add(BuildCard(idea, rule, checkins, dayKey));
             }
 
             return result
@@ -503,8 +505,8 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
-                rules.TryGetValue(idea.Id, out var rule);
-                var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
+                // 同上：没规则行的只是想法，不是待办 —— 不在日历上打点。
+                if (!rules.TryGetValue(idea.Id, out var r)) continue;
 
                 if (!r.Retired && r.RepeatMode == 0 && !idea.Done)
                 {
@@ -579,8 +581,8 @@ namespace PersonalHub.Client.Services
             foreach (var idea in ideas.Values)
             {
                 if (idea.Done) continue;
-                rules.TryGetValue(idea.Id, out var rule);
-                var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
+                // 没规则行的不是待办（想法库里的计划行动），不该出现在"截止提醒"里。
+                if (!rules.TryGetValue(idea.Id, out var r)) continue;
                 if (r.Retired) continue;
 
                 string due = DueKeyOf(r, idea);
@@ -620,17 +622,14 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
-                if (!includeDone && idea.Done && (ruleIsRepeat(rules, idea.Id))) continue;
-                rules.TryGetValue(idea.Id, out var rule);
-                var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
+                if (!rules.TryGetValue(idea.Id, out var rule)) continue;   // 没规则行的不是待办
+                if (!includeDone && idea.Done && rule.RepeatMode == 1) continue;
+                var r = rule;
                 result.Add(BuildCard(idea, r, checkins, today));
             }
 
             return result.OrderByDescending(c => c.Idea.CreatedAt).ToList();
         }
-
-        private static bool ruleIsRepeat(Dictionary<string, LocalTodoRule> rules, string ideaId)
-            => rules.TryGetValue(ideaId, out var r) && r.RepeatMode == 1;
 
         /// <summary>按想法 id 取一张卡（详情页用；按今天算进度/逾期）。找不到返回 null。</summary>
         public async Task<TodoCard?> GetCardAsync(string ideaId)

@@ -58,6 +58,9 @@ namespace PersonalHub.Client
         /// <summary>今日截止的待办 id，进一象限用。每次 LoadAsync 现算。</summary>
         private HashSet<string> _todayDueIds = new();
 
+        /// <summary>R44：设了截止日的待办 id → 紧急度文案（"还有 3 天"/"已逾期 2 天"），卡片第二行显示。</summary>
+        private Dictionary<string, string> _dueLabels = new();
+
         private sealed class DraftKeyResultControls
         {
             public Entry Statement { get; init; } = null!;
@@ -185,7 +188,14 @@ namespace PersonalHub.Client
                     .ToList();
 
                 // R34：今日截止的待办现算一次，渲染时强制归第一象限（不改真值）
-                _todayDueIds = await _todos.GetTodayDueIdsAsync();
+                // R44：顺带把其它档的截止文案也取出来，卡片上显示"还有 N 天 / 已逾期 N 天"
+                var reminders = await _todos.GetDueRemindersAsync();
+                _todayDueIds = reminders.Where(x => x.Urgency == DueUrgency.Today)
+                    .Select(x => x.Idea.Id).ToHashSet();
+                _dueLabels = reminders
+                    .Where(x => x.Urgency != DueUrgency.Today)
+                    .GroupBy(x => x.Idea.Id)
+                    .ToDictionary(g => g.Key, g => g.First().StatusText);
 
                 _plans = play.Where(x => x.PlanKind == 1 && !x.Done).ToList();
                 _done = play.Where(x => x.Done).ToList();
@@ -337,15 +347,20 @@ namespace PersonalHub.Client
                 TextDecorations = done ? TextDecorations.Strikethrough : TextDecorations.None,
             };
 
+            bool todayDue = _todayDueIds.Contains(idea.Id);
+            string duePrefix = string.Empty;
+            if (todayDue) duePrefix = "🟠 今天截止";
+            else if (!done && _dueLabels.TryGetValue(idea.Id, out var dueText)) duePrefix = "⏰ " + dueText;
+
             string metaText = MetaText(idea);
-            if (_todayDueIds.Contains(idea.Id))
-                metaText = string.IsNullOrEmpty(metaText) ? "🟠 今天截止" : "🟠 今天截止 · " + metaText;
+            if (duePrefix.Length > 0)
+                metaText = string.IsNullOrEmpty(metaText) ? duePrefix : duePrefix + " · " + metaText;
             var meta = new Label
             {
                 Text = metaText,
                 FontSize = 10,
-                // 有成果时这一行可点（挂「去成果」）；今日截止优先用橙色提醒为什么它在一象限。
-                TextColor = _todayDueIds.Contains(idea.Id)
+                // 有成果时这一行可点（挂「去成果」）；截止相关优先用橙色提醒为什么它在这儿。
+                TextColor = duePrefix.Length > 0
                     ? Color.FromArgb("#C8791A")
                     : (hasArtifact ? LinkBlue : Faint),
             };
@@ -442,6 +457,17 @@ namespace PersonalHub.Client
                 Margin = new Thickness(0, 6, 0, 0),
             };
 
+            // R44：「详细」→ 进待办页（TodoEntryPage，带 id 即编辑）去设截止日期 / 奖励 / 重复 / 时间。
+            // 象限只摆"多急多重"，细节全在那一页；这里给入口，省得回想法库翻出这条再改。
+            if (!idea.Done)
+            {
+                var detail = new Label { Text = "详细", FontSize = 10, TextColor = LinkBlue };
+                var detailTap = new TapGestureRecognizer();
+                detailTap.Tapped += async (_, _) => await OpenTodoDetailAsync(idea);
+                detail.GestureRecognizers.Add(detailTap);
+                bar.Children.Add(detail);
+            }
+
             // 没落实就不给留成果 —— 之前未完成小项也冒出这个入口，是本轮要修的 bug
             if (idea.Done)
             {
@@ -502,6 +528,18 @@ namespace PersonalHub.Client
 
             foreach (var (key, bar) in _actionBars)
                 bar.IsVisible = key == _expandedId;
+        }
+
+        /// <summary>
+        /// R44：「详细」→ 打开待办录入页的编辑态（?id=）。在那里改截止日期/奖励/重复/时间，
+        /// 保存后落到同一张 todo_rules —— 象限页、日历、截止提醒读的都是这一份，回来即同步。
+        /// </summary>
+        private async Task OpenTodoDetailAsync(LocalIdea idea)
+        {
+            _expandedId = null;
+            foreach (var (_, bar) in _actionBars) bar.IsVisible = false;
+            await Shell.Current.GoToAsync(
+                $"{RecordCatalog.TodoEntryRoute}?id={Uri.EscapeDataString(idea.Id)}");
         }
 
         // ============================================================
@@ -822,7 +860,7 @@ namespace PersonalHub.Client
             DoneBand.BackgroundColor = _openBand == Band.Done ? Color.FromArgb("#F1EFE8") : Colors.Transparent;
 
             HeaderLabel.Text = quad
-                ? "点一下卡片展开「留成果 / 删除」；长按拖到别的格子 = 改它有多着急、多重要。"
+                ? "点一下卡片展开「详细 / 留成果 / 删除」；长按拖到别的格子 = 改它有多着急、多重要。"
                 : "再点一次底部这条标题，回到四象限。";
         }
 

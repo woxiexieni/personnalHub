@@ -13,6 +13,7 @@ namespace PersonalHub.Client
     /// 选「自定义」才露出目标次数/窗口/奖励 —— 一次性待办眼前不该被这些字段淹没。
     /// </summary>
     [QueryProperty(nameof(Day), "day")]
+    [QueryProperty(nameof(Id), "id")]
     public partial class TodoEntryPage : ContentPage
     {
         private static readonly Color ChipBg = Color.FromArgb("#F1EFE8");
@@ -25,6 +26,13 @@ namespace PersonalHub.Client
 
         /// <summary>日历页点 + 时带过来的锚点日期（一次性待办落在那天）。</summary>
         public string Day { get; set; } = string.Empty;
+
+        /// <summary>R44：带 ?id= 进来 = 编辑已有想法（象限卡片 →「详细」）。空 = 新建。</summary>
+        public string Id { get; set; } = string.Empty;
+
+        private bool _editing;
+        private LocalIdea? _editingIdea;
+        private bool _loadedEdit;
 
         private int _repeatMode;       // 0 无 / 1 自定义
         private bool _attrsOpen;
@@ -157,6 +165,70 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
+        // R44：编辑模式（?id=）——把已有想法 + 规则回填进表单
+        // ============================================================
+
+        protected override async void OnAppearing()
+        {
+            base.OnAppearing();
+            if (_loadedEdit || string.IsNullOrEmpty(Id)) return;
+            _loadedEdit = true;
+
+            try
+            {
+                var idea = await _ideas.FindAsync(Id);
+                if (idea is null || idea.Deleted)
+                {
+                    StatusLabel.Text = "这条想法已不在了。";
+                    return;
+                }
+
+                _editing = true;
+                _editingIdea = idea;
+                Title = "待办设置";
+                SaveBtn.Text = "保存修改";
+                TextEditor.Text = idea.Text ?? string.Empty;
+
+                var rule = await _todos.GetRuleAsync(idea.Id);
+                if (rule is null)
+                {
+                    // 想法库来的（没有规则行）：打开就是给它配待办属性，默认一次性、锚点今天
+                    rule = TodoService.DefaultRule(idea.Id, idea.CreatedAt);
+                }
+
+                _repeatMode = rule.RepeatMode;
+                ApplyRepeatUi();
+
+                if (rule.TargetDays > 0) TargetEntry.Text = rule.TargetDays.ToString();
+                if (!string.IsNullOrEmpty(rule.Reward)) RewardEntry.Text = rule.Reward;
+
+                if (!string.IsNullOrEmpty(rule.DayTime) &&
+                    TimeSpan.TryParse(rule.DayTime, out var time))
+                    TimeField.Time = time;
+
+                if (rule.Deadline > 0)
+                {
+                    var d = TodoDays.Parse(TodoDays.ToKey(rule.Deadline));
+                    DeadlinePicker.Date = new DateTime(d.Year, d.Month, d.Day);
+                }
+
+                // 已经有属性的（重复 / 有截止日 / 有奖励 / 有时间）默认展开属性区，省一次点击
+                if (rule.RepeatMode == 1 || rule.Deadline > 0 || !string.IsNullOrEmpty(rule.Reward)
+                    || !string.IsNullOrEmpty(rule.DayTime))
+                {
+                    _attrsOpen = true;
+                    AttrsBox.IsVisible = true;
+                    AttrChevron.Text = "▾";
+                }
+                UpdateAttrSummary();
+            }
+            catch (Exception ex)
+            {
+                StatusLabel.Text = "读取失败：" + ex.Message;
+            }
+        }
+
+        // ============================================================
         // 保存
         // ============================================================
 
@@ -172,10 +244,16 @@ namespace PersonalHub.Client
             int target = ParsePositive(TargetEntry.Text, 5);
 
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-            string ideaId = Guid.NewGuid().ToString("N");
+            bool editing = _editing && _editingIdea is not null;
+            string ideaId = editing ? _editingIdea!.Id : Guid.NewGuid().ToString("N");
 
             // 一次性待办落在日历选中的那天（没带过来就是今天）
             string dayKey = string.IsNullOrEmpty(Day) ? TodoDays.Today() : Day;
+
+            // R44 编辑：保留原规则（轮次 / 起始日 / 已领奖轮次 / 收口状态），只改用户能改的字段。
+            // 没有规则行（想法库来的计划行动）→ 这次保存才第一次给它建规则行，此后它就是真待办。
+            LocalTodoRule? existingRule = editing ? await _todos.GetRuleAsync(ideaId) : null;
+            string startKey = existingRule is { RoundStart.Length: > 0 } ? existingRule.RoundStart : dayKey;
 
             // 重复待办的「在几天内」不再手填：直接由截止日期推算（开始日 → 截止日，含首尾两天）。
             // 截止日期还是今天（DatePicker 默认值 = 没改）→ 视为没设，窗口退回 max(目标, 7) 天，保证攒得满。
@@ -191,7 +269,7 @@ namespace PersonalHub.Client
                 else
                 {
                     string deadlineKey = deadlineDate.ToString(TodoDays.Fmt, CultureInfo.InvariantCulture);
-                    window = TodoDays.Diff(dayKey, deadlineKey) + 1;
+                    window = TodoDays.Diff(startKey, deadlineKey) + 1;
                     if (window < 1)
                     {
                         StatusLabel.Text = "截止日期早于开始日，请换一个日期。";
@@ -199,53 +277,66 @@ namespace PersonalHub.Client
                     }
                     if (window < target)
                     {
-                        StatusLabel.Text = $"从 {dayKey} 到 {deadlineKey} 只有 {window} 天，打不满 {target} 次卡 —— 把截止日期往后挪，或把目标次数调小。";
+                        StatusLabel.Text = $"从 {startKey} 到 {deadlineKey} 只有 {window} 天，打不满 {target} 次卡 —— 把截止日期往后挪，或把目标次数调小。";
                         return;
                     }
                 }
             }
 
-            var idea = new LocalIdea
+            if (editing)
             {
-                Id = ideaId,
-                Text = text,
-                Kind = 3,             // 计划行动
-                PlanKind = 0,         // 能干的 → 进四象限 + 日历
-                GoalId = string.Empty,
-                Done = false,
-                CreatedAt = now,
-                UpdatedAt = now,
-                Urgent = _repeatMode == 1,   // 用户拍板：重复的进Ⅲ象限（紧急不重要）
-                Important = _repeatMode == 0, // 其他新待办先落Ⅱ（重要不紧急）
-                TouchedAt = now,
-                Deleted = false,
-                Synced = false,
-                SyncedAt = 0,
-            };
-            await _ideas.InsertAsync(idea);
+                // 只改正文；Urgent/Important/GoalId 等象限真值不动 —— 那是用户自己摆的位置
+                var idea = _editingIdea!;
+                idea.Text = text;
+                idea.UpdatedAt = now;
+                idea.TouchedAt = now;
+                idea.Synced = false;
+                await _ideas.UpdateAsync(idea);
+            }
+            else
+            {
+                var idea = new LocalIdea
+                {
+                    Id = ideaId,
+                    Text = text,
+                    Kind = 3,             // 计划行动
+                    PlanKind = 0,         // 能干的 → 进四象限 + 日历
+                    GoalId = string.Empty,
+                    Done = false,
+                    CreatedAt = now,
+                    UpdatedAt = now,
+                    Urgent = _repeatMode == 1,   // 用户拍板：重复的进Ⅲ象限（紧急不重要）
+                    Important = _repeatMode == 0, // 其他新待办先落Ⅱ（重要不紧急）
+                    TouchedAt = now,
+                    Deleted = false,
+                    Synced = false,
+                    SyncedAt = 0,
+                };
+                await _ideas.InsertAsync(idea);
+            }
 
-            var rule = new LocalTodoRule
+            var rule = existingRule ?? new LocalTodoRule
             {
                 Id = ideaId,
                 IdeaId = ideaId,
-                RepeatMode = _repeatMode,
-                TargetDays = _repeatMode == 1 ? target : 0,
-                WindowDays = _repeatMode == 1 ? window : 0,
-                Reward = _repeatMode == 1 ? (RewardEntry.Text ?? string.Empty).Trim() : string.Empty,
-                DayTime = TimeField.Time == TimeSpan.Zero ? string.Empty
-                    : $"{TimeField.Time.Hours:00}:{TimeField.Time.Minutes:00}",
-                ReminderOn = false,   // UI 保留，本版不实现
-                IsGoalStep = false,   // 目标小项不在本页建（它来自目标系统），录入的都是普通待办
-                // 一次性：今天=未设（靠 RoundStart 锚点）；重复：没填截止日期=0（窗口从 RoundStart + WindowDays 推）
-                Deadline = _repeatMode == 0
-                    ? (deadlineDate == DateTime.Today ? 0 : new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds())
-                    : (hasDeadline ? new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds() : 0),
                 Round = 1,
-                RoundStart = dayKey,
-                Retired = false,
+                RoundStart = startKey,
                 CreatedAt = now,
-                UpdatedAt = now,
             };
+            rule.RepeatMode = _repeatMode;
+            rule.TargetDays = _repeatMode == 1 ? target : 0;
+            rule.WindowDays = _repeatMode == 1 ? window : 0;
+            rule.Reward = _repeatMode == 1 ? (RewardEntry.Text ?? string.Empty).Trim() : string.Empty;
+            rule.DayTime = TimeField.Time == TimeSpan.Zero ? string.Empty
+                : $"{TimeField.Time.Hours:00}:{TimeField.Time.Minutes:00}";
+            rule.ReminderOn = false;   // UI 保留，本版不实现
+            // IsGoalStep 保留原值（新建默认 false：目标小项不在本页建，它来自目标系统）
+            // 一次性：今天=未设（靠 RoundStart 锚点）；重复：没填截止日期=0（窗口从 RoundStart + WindowDays 推）
+            rule.Deadline = _repeatMode == 0
+                ? (deadlineDate == DateTime.Today ? 0 : new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds())
+                : (hasDeadline ? new DateTimeOffset(deadlineDate).ToUnixTimeMilliseconds() : 0);
+            // 编辑时若从重复改成一次性（或反过来），收口状态清零，让新形态能正常铺卡
+            if (editing && existingRule is not null) rule.Retired = false;
             await _todos.SaveRuleAsync(rule);
 
             // 就地学：手打或从库选的奖励都收进库，下次一点就有。纯本地，不进同步。
@@ -265,6 +356,10 @@ namespace PersonalHub.Client
             RewardChosen.IsVisible = false;
 
             _ = _ideaSync.SyncAsync();
+
+            // 编辑保存完直接回上一页（象限/日历会自己重读）
+            if (editing && Shell.Current.Navigation.NavigationStack.Count > 1)
+                await Shell.Current.GoToAsync("..");
         }
 
         private static int ParsePositive(string? s, int fallback)

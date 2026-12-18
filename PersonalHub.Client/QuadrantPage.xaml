@@ -24,7 +24,7 @@
 
         <Grid Grid.Row="0" ColumnDefinitions="*,Auto" ColumnSpacing="8">
             <Label x:Name="HeaderLabel"
-                   Text="点一下卡片展开「留成果 / 删除」；长按拖到别的格子 = 改它有多着急、多重要。"
+                   Text="点一下卡片展开「详细 / 留成果 / 删除」；长按拖到别的格子 = 改它有多着急、多重要。"
                    FontSize="11" TextColor="#888780" LineBreakMode="WordWrap"
                    VerticalOptions="Center"/>
             <Button Grid.Column="1" x:Name="RefreshBtn" Text="刷新"
