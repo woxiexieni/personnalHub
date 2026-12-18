@@ -79,6 +79,12 @@ namespace PersonalHub.Client
             // R39：成果图片单独一张表（不拖累想法库列表查询），跟想法一起同步。
             builder.Services.AddSingleton(new ArtifactImageStore(dbPath));
 
+            // R41：问题本（一题多答）。母表 + 回答子表 + 回答图片表 + 查询服务，全走同步。
+            builder.Services.AddSingleton(new LocalRecordStore<LocalQuestion>(dbPath));
+            builder.Services.AddSingleton(new LocalRecordStore<LocalAnswer>(dbPath));
+            builder.Services.AddSingleton(new AnswerImageStore(dbPath));
+            builder.Services.AddSingleton<QuestionService>();
+
             // R32：日历/待办（纯本地表 todo_rules / todo_checkins，不走同步四件套）。
             // 待办本体是想法；重复规则/奖励/打卡只留在本地，换机恢复没有意义。
             builder.Services.AddSingleton(new LocalRecordStore<LocalTodoRule>(dbPath));
@@ -107,6 +113,8 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<IRecordUploader<LocalIdea>, IdeaUploader>();
             builder.Services.AddSingleton<IRecordUploader<LocalProblem>, ProblemUploader>();
             builder.Services.AddSingleton<IRecordUploader<LocalIdeaLink>, IdeaLinkUploader>();
+            builder.Services.AddSingleton<IRecordUploader<LocalQuestion>, QuestionUploader>();
+            builder.Services.AddSingleton<IRecordUploader<LocalAnswer>, AnswerUploader>();
 
             // ===== 同步器：泛型只吃本地模型，所以一个类服务三种记录 =====
             builder.Services.AddSingleton<RecordSyncService<LocalRecord>>();
@@ -120,6 +128,8 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<RecordSyncService<LocalIdea>>();
             builder.Services.AddSingleton<RecordSyncService<LocalProblem>>();
             builder.Services.AddSingleton<RecordSyncService<LocalIdeaLink>>();
+            builder.Services.AddSingleton<RecordSyncService<LocalQuestion>>();
+            builder.Services.AddSingleton<RecordSyncService<LocalAnswer>>();
 
             // ===== 缓存层：最近 30 天镜像 + 今日汇总 + 分类 =====
             // 只负责"从服务端拉下来把本地副本对齐"，上传仍然归 RecordSyncService。
@@ -186,6 +196,8 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<CalendarTodoPage>();  // 概览 → 日历/待办（R32；单例避免每次回来重建月历）
             builder.Services.AddTransient<TodoEntryPage>();     // 日历页 + 号 → 新增待办（R32）
             builder.Services.AddTransient<TodoDetailPage>();    // 日历页卡片 → 待办详情（R33）
+            builder.Services.AddTransient<QuestionListPage>();  // 概览 → 问题本（R41）
+            builder.Services.AddTransient<QuestionDetailPage>(); // 问题本列表 → 问题详情/回答流（R41）
 
             var app = builder.Build();
 
@@ -210,6 +222,8 @@ namespace PersonalHub.Client
             app.Services.GetRequiredService<RecordSyncService<LocalIdea>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalProblem>>().Start();
             app.Services.GetRequiredService<RecordSyncService<LocalIdeaLink>>().Start();
+            app.Services.GetRequiredService<RecordSyncService<LocalQuestion>>().Start();
+            app.Services.GetRequiredService<RecordSyncService<LocalAnswer>>().Start();
 
             // R22：换库检测挂在所有同步器之后，订阅 ServerConnection.ServerChanged。
             app.Services.GetRequiredService<ServerSwitchService>().Start();

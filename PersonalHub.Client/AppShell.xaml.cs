@@ -120,6 +120,14 @@ namespace PersonalHub.Client
                 RecordCatalog.TodoDetailRoute,
                 new ServiceRouteFactory(typeof(TodoDetailPage)));
 
+            // R41：问题本（概览卡片进）+ 详情（列表点问题进）
+            Routing.RegisterRoute(
+                RecordCatalog.QuestionRoute,
+                new ServiceRouteFactory(typeof(QuestionListPage)));
+            Routing.RegisterRoute(
+                RecordCatalog.QuestionDetailRoute,
+                new ServiceRouteFactory(typeof(QuestionDetailPage)));
+
             // 以前这里还有一个「数据与恢复」页。2026-10-21 撤掉：
             // 它把"数据会不会丢"变成一件要用户记得去做的事。
             // 现在由 StartupRestoreService 在本机为空时自动跑一次，没有入口。

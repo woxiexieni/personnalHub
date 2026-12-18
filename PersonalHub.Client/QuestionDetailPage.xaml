@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.QuestionDetailPage"
+             Title="问题详情">
+
+    <Grid>
+        <ScrollView x:Name="Scroll">
+            <VerticalStackLayout Padding="20,16" Spacing="12" MaximumWidthRequest="720">
+                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="10">
+                    <Label x:Name="TitleLabel" Grid.Column="0" FontSize="19" FontAttributes="Bold"
+                           TextColor="{StaticResource Gray900}" LineBreakMode="WordWrap"/>
+                    <Label x:Name="SortButton" Grid.Column="1" Text="顺序 ↓" FontSize="12"
+                           TextColor="#185FA5" VerticalOptions="Center" Padding="6,4">
+                        <Label.GestureRecognizers>
+                            <TapGestureRecognizer Tapped="OnToggleSort"/>
+                        </Label.GestureRecognizers>
+                    </Label>
+                </Grid>
+                <Label x:Name="CountLabel" FontSize="12" TextColor="{StaticResource Gray500}"/>
+                <BoxView HeightRequest="1" BackgroundColor="{StaticResource Gray200}"/>
+                <VerticalStackLayout x:Name="Answers" Spacing="10"/>
+                <Label x:Name="EmptyLabel"
+                       Text="还没回答。点右上角 ＋ 写下第一条。"
+                       FontSize="13" TextColor="{StaticResource Gray500}" IsVisible="False"/>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

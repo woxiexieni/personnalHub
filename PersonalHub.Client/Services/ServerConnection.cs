@@ -90,6 +90,9 @@ namespace PersonalHub.Client.Services
         // 问题卡（R7.2）：v1 纯本地，v2 起走这条通道上传 / 恢复。
         public Personalhub.ProblemService.ProblemServiceClient NewProblemClient() => new(Channel);
 
+        // 问题本（R41）：一题多答，母表 + 回答共用这一个 service。
+        public Personalhub.QuestionService.QuestionServiceClient NewQuestionClient() => new(Channel);
+
         // 想法关系（R9）：衍生 / 矛盾边，上传 + 恢复。
         public Personalhub.IdeaLinkService.IdeaLinkServiceClient NewIdeaLinkClient() => new(Channel);
 

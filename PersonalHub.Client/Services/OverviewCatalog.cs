@@ -43,7 +43,8 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalRecord> expenses,
             LocalRecordStore<LocalBlock> blocks,
             LocalRecordStore<LocalGoal> goals,
-            TodoService todos)
+            TodoService todos,
+            QuestionService questions)
         {
             return new List<DirectoryItem>
             {
@@ -64,6 +65,26 @@ namespace PersonalHub.Client.Services
                         return overdue > 0
                             ? $"本月 {pending.Count} 天有事 · {overdue} 项逾期未处理"
                             : $"本月 {pending.Count} 天有事";
+                    }),
+
+                // 问题本（R41）：不是"刚刚发生了什么"的统计，是"我长期在想哪几个问题、想法怎么变"。
+                // 跟目标并列的"回头看"入口，节奏最接近 —— 想到就问，之后慢慢答。
+                new(
+                    title: "问题本",
+                    subtitle: "想到就问，之后慢慢答：看想法怎么随时间变",
+                    icon: "❓",
+                    route: RecordCatalog.QuestionRoute,
+                    summaryProvider: async () =>
+                    {
+                        var rows = await questions.ListAsync().ConfigureAwait(false);
+                        if (rows.Count == 0) return null;
+                        var recent = rows.FirstOrDefault();
+                        if (recent is null || recent.LastAnsweredAt == 0)
+                            return $"{rows.Count} 个问题 · 还没回答";
+                        int days = (int)Math.Max(0,
+                            (DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() - recent.LastAnsweredAt) / 86400000L);
+                        string when = days == 0 ? "今天" : days == 1 ? "昨天" : $"{days} 天前";
+                        return $"{rows.Count} 个问题 · 最近回答 {when}";
                     }),
 
                 new(

@@ -93,6 +93,10 @@ namespace personalHub.Server.Data
             // R7.2：问题卡（从纯本地升级上来，管理端可看 + 可备份）
             Conn.CreateTable<ProblemRow>();
 
+            // R41：问题本（一题多答）。母表 questions + 子表 answers，图片 BLOB 存在 answers 行里。
+            Conn.CreateTable<QuestionRow>();
+            Conn.CreateTable<AnswerRow>();
+
             // R9：想法关系（衍生 / 矛盾）。新表，CreateTable 就是完整建表语句。
             Conn.CreateTable<IdeaLinkRow>();
         }

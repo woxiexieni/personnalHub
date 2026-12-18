@@ -69,6 +69,12 @@ namespace PersonalHub.Client.Services
         /// <summary>问题卡建卡/编辑路由（带 ?id= 为编辑）。</summary>
         public const string ProblemEditRoute = "problem/edit";
 
+        /// <summary>R41：问题本列表路由（一题多答的累积本，从概览卡片进）。</summary>
+        public const string QuestionRoute = "question/list";
+
+        /// <summary>R41：问题本详情路由（带 ?id=）。从列表点问题进，不在目录里。</summary>
+        public const string QuestionDetailRoute = "question/detail";
+
         public static List<DirectoryItem> Build(
             LocalRecordStore<LocalRecord> expenses,
             LocalRecordStore<ThingRecord> things,

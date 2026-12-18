@@ -48,7 +48,10 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalIdea> _ideas;
         private readonly LocalRecordStore<LocalProblem> _problems;
         private readonly LocalRecordStore<LocalIdeaLink> _ideaLinks;
+        private readonly LocalRecordStore<LocalQuestion> _questions;
+        private readonly LocalRecordStore<LocalAnswer> _answers;
         private readonly ArtifactImageStore _artifactImages;
+        private readonly AnswerImageStore _answerImages;
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         public RestoreService(
@@ -64,7 +67,10 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalIdea> ideas,
             LocalRecordStore<LocalProblem> problems,
             LocalRecordStore<LocalIdeaLink> ideaLinks,
-            ArtifactImageStore artifactImages)
+            LocalRecordStore<LocalQuestion> questions,
+            LocalRecordStore<LocalAnswer> answers,
+            ArtifactImageStore artifactImages,
+            AnswerImageStore answerImages)
         {
             _conn = conn;
             _records = records;
@@ -78,7 +84,10 @@ namespace PersonalHub.Client.Services
             _ideas = ideas;
             _problems = problems;
             _ideaLinks = ideaLinks;
+            _questions = questions;
+            _answers = answers;
             _artifactImages = artifactImages;
+            _answerImages = answerImages;
         }
 
         /// <summary>本地这台设备一共存了多少条（八类合计）。0 = 全新的空设备。</summary>
@@ -94,7 +103,9 @@ namespace PersonalHub.Client.Services
                  + await _practices.CountAllAsync().ConfigureAwait(false)
                  + await _ideas.CountAllAsync().ConfigureAwait(false)
                  + await _problems.CountAllAsync().ConfigureAwait(false)
-                 + await _ideaLinks.CountAllAsync().ConfigureAwait(false);
+                 + await _ideaLinks.CountAllAsync().ConfigureAwait(false)
+                 + await _questions.CountAllAsync().ConfigureAwait(false)
+                 + await _answers.CountAllAsync().ConfigureAwait(false);
         }
 
         /// <summary>
@@ -265,6 +276,42 @@ namespace PersonalHub.Client.Services
                         .ConfigureAwait(false);
 
                     return r.Problems.Select(x => x.ToLocalProblem()).ToList();
+                }, now, ct).ConfigureAwait(false));
+
+                // ---- 问题本：母表 + 回答（R41）----
+                // 母表先到（回答的 question_id 是软引用，谁先到都不影响，但母表先到更好看）。
+                lines.Add(await StepAsync("问题本", _questions, progress, async c =>
+                {
+                    var r = await _conn.NewQuestionClient()
+                        .ListQuestionsAsync(new ListQuestionsRequest
+                        {
+                            From = EpochFrom, To = to, IncludeDeleted = false,
+                        }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
+                        .ConfigureAwait(false);
+                    return r.Questions.Select(x => x.ToLocalQuestion()).ToList();
+                }, now, ct).ConfigureAwait(false));
+
+                // 回答：图片 bytes 写回 answer_images 附属表（同成果图）。
+                lines.Add(await StepAsync("问题本回答", _answers, progress, async c =>
+                {
+                    var r = await _conn.NewQuestionClient()
+                        .ListAnswersAsync(new ListAnswersRequest
+                        {
+                            From = EpochFrom, To = to, IncludeDeleted = false,
+                        }, deadline: DateTime.UtcNow.Add(CallTimeout), cancellationToken: c)
+                        .ConfigureAwait(false);
+                    var rows = r.Answers.Select(x => x.ToLocalAnswer()).ToList();
+                    foreach (var row in rows)
+                    {
+                        if (row.ArtifactImageBytes.Length == 0) continue;
+                        await _answerImages.SaveAsync(new AnswerImage
+                        {
+                            AnswerId = row.Id,
+                            Jpeg = row.ArtifactImageBytes,
+                            UpdatedAt = row.UpdatedAt,
+                        }).ConfigureAwait(false);
+                    }
+                    return rows;
                 }, now, ct).ConfigureAwait(false));
 
                 // ---- 想法关系边（R9）----

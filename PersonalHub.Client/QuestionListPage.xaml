@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentPage xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.QuestionListPage"
+             Title="问题本">
+
+    <Grid>
+        <ScrollView x:Name="Scroll">
+            <VerticalStackLayout Padding="20,16" Spacing="12" MaximumWidthRequest="720">
+                <Label Text="想到就问，之后慢慢答。"
+                       FontSize="12" TextColor="{StaticResource Gray500}"/>
+                <VerticalStackLayout x:Name="Rows" Spacing="10"/>
+                <Label x:Name="EmptyLabel"
+                       Text="还没有问题。点右上角 ＋ 提一个，之后想到什么就回来答一笔。"
+                       FontSize="13" TextColor="{StaticResource Gray500}"
+                       IsVisible="False"/>
+            </VerticalStackLayout>
+        </ScrollView>
+    </Grid>
+</ContentPage>

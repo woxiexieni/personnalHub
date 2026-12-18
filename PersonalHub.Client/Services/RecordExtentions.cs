@@ -393,6 +393,56 @@ namespace Personalhub
         };
 
         // ============================================================
+        // R41：问题本（一题多答）
+        // ============================================================
+
+        public static Question ToProto(this LocalQuestion q) => new()
+        {
+            Id = q.Id,
+            Title = q.Title ?? string.Empty,
+            CreatedAt = q.CreatedAt,
+            UpdatedAt = q.UpdatedAt == 0 ? q.CreatedAt : q.UpdatedAt,
+            Deleted = q.Deleted,
+        };
+
+        public static LocalQuestion ToLocalQuestion(this Question q) => new()
+        {
+            Id = q.Id,
+            Title = q.Title ?? string.Empty,
+            CreatedAt = q.CreatedAt,
+            UpdatedAt = q.UpdatedAt == 0 ? q.CreatedAt : q.UpdatedAt,
+            Deleted = q.Deleted,
+        };
+
+        /// <summary>回答 → proto Answer。图片本体走瞬态字段，二进制传（同 R39）。</summary>
+        public static Answer ToProto(this LocalAnswer a) => new()
+        {
+            Id = a.Id,
+            QuestionId = a.QuestionId ?? string.Empty,
+            Text = a.Text ?? string.Empty,
+            ArtifactKind = a.ArtifactKind,
+            ArtifactText = a.ArtifactText ?? string.Empty,
+            ArtifactImage = Google.Protobuf.ByteString.CopyFrom(a.ArtifactImageBytes ?? Array.Empty<byte>()),
+            CreatedAt = a.CreatedAt,
+            UpdatedAt = a.UpdatedAt == 0 ? a.CreatedAt : a.UpdatedAt,
+            Deleted = a.Deleted,
+        };
+
+        /// <summary>恢复用：图片本体装回瞬态字段，由 RestoreService 写进 answer_images。</summary>
+        public static LocalAnswer ToLocalAnswer(this Answer a) => new()
+        {
+            Id = a.Id,
+            QuestionId = a.QuestionId ?? string.Empty,
+            Text = a.Text ?? string.Empty,
+            ArtifactKind = a.ArtifactKind,
+            ArtifactText = a.ArtifactText ?? string.Empty,
+            ArtifactImageBytes = a.ArtifactImage?.ToByteArray() ?? Array.Empty<byte>(),
+            CreatedAt = a.CreatedAt,
+            UpdatedAt = a.UpdatedAt == 0 ? a.CreatedAt : a.UpdatedAt,
+            Deleted = a.Deleted,
+        };
+
+        // ============================================================
         // R9：想法关系边（衍生 / 矛盾）
         // ============================================================
 

@@ -390,6 +390,73 @@ namespace PersonalHub.Client.Services
         }
     }
 
+    /// <summary>问题本母表上传器（R41）：LocalQuestion → QuestionService.UploadQuestions。</summary>
+    public sealed class QuestionUploader : IRecordUploader<LocalQuestion>
+    {
+        private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
+        private readonly ServerConnection _conn;
+        public QuestionUploader(ServerConnection conn) => _conn = conn;
+        public string DisplayName => "问题本";
+
+        public async Task<UploadOutcome> UploadAsync(IReadOnlyList<LocalQuestion> items, CancellationToken ct = default)
+        {
+            if (items.Count == 0) return UploadOutcome.Empty;
+            await _conn.EnsureAsync().ConfigureAwait(false);
+            var request = new UploadQuestionsRequest();
+            request.Questions.AddRange(items.Select(x => x.ToProto()));
+            var resp = await _conn.NewQuestionClient()
+                .UploadQuestionsAsync(request,
+                    deadline: DateTime.UtcNow.Add(UploadTimeout), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return new UploadOutcome
+            {
+                Accepted = resp.AcceptedCount,
+                FailedIds = resp.FailedIds.ToArray(),
+                ErrorMsg = string.IsNullOrEmpty(resp.ErrorMsg) ? null : resp.ErrorMsg,
+            };
+        }
+    }
+
+    /// <summary>问题本回答上传器（R41）：图片本体按条装载（同想法成果图 R39）。</summary>
+    public sealed class AnswerUploader : IRecordUploader<LocalAnswer>
+    {
+        private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
+        private readonly ServerConnection _conn;
+        private readonly AnswerImageStore _images;
+
+        public AnswerUploader(ServerConnection conn, AnswerImageStore images)
+        {
+            _conn = conn;
+            _images = images;
+        }
+
+        public string DisplayName => "问题本回答";
+
+        public async Task<UploadOutcome> UploadAsync(IReadOnlyList<LocalAnswer> items, CancellationToken ct = default)
+        {
+            if (items.Count == 0) return UploadOutcome.Empty;
+            await _conn.EnsureAsync().ConfigureAwait(false);
+            foreach (var a in items)
+            {
+                if (a.ArtifactKind != 1) continue;
+                var img = await _images.GetAsync(a.Id).ConfigureAwait(false);
+                a.ArtifactImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+            }
+            var request = new UploadAnswersRequest();
+            request.Answers.AddRange(items.Select(x => x.ToProto()));
+            var resp = await _conn.NewQuestionClient()
+                .UploadAnswersAsync(request,
+                    deadline: DateTime.UtcNow.Add(UploadTimeout), cancellationToken: ct)
+                .ConfigureAwait(false);
+            return new UploadOutcome
+            {
+                Accepted = resp.AcceptedCount,
+                FailedIds = resp.FailedIds.ToArray(),
+                ErrorMsg = string.IsNullOrEmpty(resp.ErrorMsg) ? null : resp.ErrorMsg,
+            };
+        }
+    }
+
     /// <summary>
     /// 想法关系上传器：LocalIdeaLink 列表 → UploadIdeaLinksRequest → IdeaLinkService.UploadIdeaLinks。
     ///

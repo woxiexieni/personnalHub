@@ -721,6 +721,65 @@ message ListProblemsRequest {
 message ProblemList { repeated Problem problems = 1; }
 
 // =====================
+// 问题本（R41）：一题多答、长期累积
+// =====================
+// 与问题卡(LocalProblem)刻意分开：问题卡是"向前看的债"（判据必填、一题一招），
+// 问题本是"往回看、往深想"（一题多答、每条回答都留着）。两张母表 + 子表 answers。
+// 图片走 bytes 二进制（同想法成果图 R39），不在 proto 里转 base64。
+service QuestionService {
+    rpc UploadQuestions (UploadQuestionsRequest) returns (UploadQuestionsResponse);
+    rpc ListQuestions (ListQuestionsRequest) returns (QuestionList);
+    rpc UploadAnswers (UploadAnswersRequest) returns (UploadAnswersResponse);
+    rpc ListAnswers (ListAnswersRequest) returns (AnswerList);
+}
+
+message Question {
+    optional string id = 1;
+    optional string title = 2;         // 问题正文（必填）
+    optional int64 created_at = 3;
+    optional int64 updated_at = 4;
+    optional bool deleted = 5 [default = false];
+}
+
+message UploadQuestionsRequest { repeated Question questions = 1; }
+message UploadQuestionsResponse {
+    optional int32 accepted_count = 1 [default = 0];
+    repeated string failed_ids = 2;
+    optional string error_msg = 3;
+}
+message ListQuestionsRequest {
+    optional int64 from = 1;
+    optional int64 to = 2;
+    optional bool include_deleted = 3 [default = false];
+}
+message QuestionList { repeated Question questions = 1; }
+
+message Answer {
+    optional string id = 1;
+    optional string question_id = 2;   // 软引用母问题
+    optional string text = 3;          // 回答正文（必填）
+    optional int32 artifact_kind = 4 [default = 0]; // 0 文字 / 1 图片 / 2 语音占位
+    optional string artifact_text = 5; // 图片说明 / 语音转写
+    optional bytes artifact_image = 6; // 压缩 JPEG 本体，二进制传
+    optional int64 created_at = 7;
+    optional int64 updated_at = 8;
+    optional bool deleted = 9 [default = false];
+}
+message UploadAnswersRequest { repeated Answer answers = 1; }
+message UploadAnswersResponse {
+    optional int32 accepted_count = 1 [default = 0];
+    repeated string failed_ids = 2;
+    optional string error_msg = 3;
+}
+message ListAnswersRequest {
+    optional string question_id = 1;   // 空 = 全部
+    optional int64 from = 2;
+    optional int64 to = 3;
+    optional bool include_deleted = 4 [default = false];
+}
+message AnswerList { repeated Answer answers = 1; }
+
+// =====================
 // 想法关系（R9）
 // =====================
 // 想法之间只有两种边，刻意不再细分（豆包那七种砍完剩下的）：

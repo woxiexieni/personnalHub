@@ -25,14 +25,15 @@ namespace PersonalHub.Client
             LocalRecordStore<LocalPendingSegment> segments,
             PieceSettings pieces,
             SysConfigParam sysConfig,
-            TodoService todos)
+            TodoService todos,
+            QuestionService questions)
         {
             InitializeComponent();
 
             _segments = segments;
             _pieces = pieces;
             _sysConfig = sysConfig;
-            _items = OverviewCatalog.Build(expenses, blocks, goals, todos);
+            _items = OverviewCatalog.Build(expenses, blocks, goals, todos, questions);
             BindableLayout.SetItemsSource(ViewRows, _items);
         }
 
