@@ -856,6 +856,10 @@ message ChatTurn {
     optional int64 created_at = 7;
     optional int64 updated_at = 8;
     optional bool deleted = 9 [default = false];
+    // R45：语音消息。text 里放转写文字（AI 读它），audio 是本体。
+    optional int32 voice_mark = 10 [default = 0]; // 别叫 has_voice：proto2 bytes 字段生成 HasVoice 会撞名
+    optional bytes audio = 11;                // 语音本体（m4a/aac）
+    optional int64 voice_duration_ms = 12 [default = 0];
 }
 message UploadChatTurnsRequest { repeated ChatTurn turns = 1; }
 message UploadChatTurnsResponse {

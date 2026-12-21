@@ -76,12 +76,10 @@
                            TextColor="Black"/>
                 </VerticalStackLayout>
 
-                <!-- 提醒（UI 保留，本版不实现） -->
-                <Grid ColumnDefinitions="*,Auto" ColumnSpacing="8">
-                    <Label Text="到点提醒（功能开发中，先留着）" FontSize="12" TextColor="#B4B2A9"
-                           VerticalOptions="Center"/>
-                    <Switch x:Name="ReminderSwitch" IsEnabled="False" OnColor="#C9D8EA" Grid.Column="1"/>
-                </Grid>
+                <!-- 提醒（R46）：点进去多选提醒时刻 -->
+                <Button x:Name="ReminderBtn" Text="⏰ 到点提醒 ›" FontSize="13"
+                        BackgroundColor="#F5F5F5" TextColor="#2C2C2A"
+                        HorizontalOptions="Fill" Clicked="OnReminderClicked"/>
 
             </VerticalStackLayout>
 

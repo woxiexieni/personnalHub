@@ -216,6 +216,29 @@
 	</Target>
 	<ItemGroup>
 		<PackageReference Include="CommunityToolkit.Mvvm" Version="8.4.2" />
+		<!-- 语音消息(R45)：Plugin.Maui.Audio 提供录音/播放（纯本地，不依赖网络）。
+		     没引 CommunityToolkit 的语音转文字：8.0.1 只有 ListenAsync 实时听写（弹 Google 界面、
+		     与录音抢麦、国内不可用），文件转写 RecognizeAsync 是 9.x 才有、会强拉 Maui.Controls 9
+		     与本项目 8.0.100 冲突。转文字这一环交给输入法语音转文字。 -->
+		<PackageReference Include="Plugin.Maui.Audio" Version="3.1.1" />
+		<!-- 待办提醒(R46)：系统级本地通知（Android AlarmManager / iOS 本地通知），App 退了也能到点弹通知+振动。
+		     11.1.4 是 net8/android34/windows 兼容的最后稳定版；12.x 起升 net9。 -->
+		<PackageReference Include="Plugin.LocalNotification" Version="11.1.4" />
+		<!-- R46 附带修复：LocalNotification 拉进来新一轮 AndroidX（Fragment/Activity/Lifecycle），
+		     但 MAUI 8 自带的 *Ktx 还是旧版，旧 Ktx jar 和新主包里有同名类，D8 打包报 JAVA0000 duplicate class。
+		     把这些 Ktx 对齐到与主包一致的版本。 -->
+		<PackageReference Include="Xamarin.AndroidX.Collection.Ktx" Version="1.4.0.4"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+		<PackageReference Include="Xamarin.AndroidX.Activity.Ktx" Version="1.9.0.3"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+		<PackageReference Include="Xamarin.AndroidX.Fragment.Ktx" Version="1.7.0.2"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+		<PackageReference Include="Xamarin.AndroidX.Lifecycle.Runtime.Ktx" Version="2.7.0.4"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+		<PackageReference Include="Xamarin.AndroidX.Lifecycle.ViewModel.Ktx" Version="2.7.0.4"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
+		<PackageReference Include="Xamarin.AndroidX.Lifecycle.LiveData.Core.Ktx" Version="2.7.0.4"
+		                  Condition="$([MSBuild]::GetTargetPlatformIdentifier('$(TargetFramework)')) == 'android'" />
 		<PackageReference Include="Google.Protobuf" Version="3.36.2" />
 		<PackageReference Include="Grpc.Net.Client" Version="2.84.0" />
 		<PackageReference Include="Grpc.Tools" Version="2.84.0">

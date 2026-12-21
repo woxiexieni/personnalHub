@@ -27,6 +27,16 @@ namespace PersonalHub.Client.Data
         [Ignore]
         public byte[] ImageBytes { get; set; } = Array.Empty<byte>();
 
+        /// <summary>这轮是否是语音：0 文字 / 1 语音（本体在 chat_voices 表）。转写文字放在 Text。</summary>
+        public int HasVoice { get; set; }
+
+        /// <summary>语音时长毫秒（0 表示未知）。</summary>
+        public long VoiceDurationMs { get; set; }
+
+        /// <summary>语音本体：[Ignore]，上传时从附属表装载，恢复时写回附属表。</summary>
+        [Ignore]
+        public byte[] VoiceBytes { get; set; } = Array.Empty<byte>();
+
         public long CreatedAt { get; set; }
 
         public long UpdatedAt { get; set; }

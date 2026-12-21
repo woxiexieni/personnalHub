@@ -10,13 +10,20 @@ namespace PersonalHub.Client
     /// AI 先说它听到的，再给 2~3 个候选解读让你点选/反驳 —— 你不用在几轮里自己把话讲清；
     /// 点选只是"回答方式"，送出去的是你认下的那句话，四段仍只搬你自己的原话。
     /// 聊完（AI 返回 next_section=-1）点"完成"，生成复盘小项回列表，四段和对话都存档。
-    /// 语音按钮留接口（点了提示未实现）；图片能发能存能显示，AI 不读内容。
+    /// 图片能发能存能显示，AI 不读内容；语音能录能放能存档（R45），配文字交给输入法语音转文字。
     /// </summary>
     [QueryProperty(nameof(ReviewId), "reviewId")]
     public partial class ReviewChatPage : ContentPage
     {
         private readonly ReviewService _svc;
         private readonly AiAssistService _ai;
+        private readonly VoiceService _voice;
+
+        // 一轮对话（R45 起带语音）：Role 0我/1AI；Text 是给 AI 的话（语音=转写文字）；
+        // Image/Voice 是本体字节；HasVoice 标记语音；DurationMs 时长。
+        private sealed record Turn(
+            int Role, string Text, byte[]? Image,
+            bool HasVoice = false, byte[]? Voice = null, long DurationMs = 0);
 
         private string _reviewId = string.Empty;
         public string ReviewId
@@ -25,8 +32,8 @@ namespace PersonalHub.Client
             set => _reviewId = value ?? string.Empty;
         }
 
-        // 本轮对话 (role 0我/1AI, text, image)；本轮分拣条目 (section, title, text)
-        private readonly List<(int Role, string Text, byte[]? Image)> _turns = new();
+        // 本轮对话 + 本轮分拣条目 (section, title, text)
+        private readonly List<Turn> _turns = new();
         private readonly List<(int Section, string Title, string Text)> _items = new();
         private int _nextSection = 0;
         private bool _busy;
@@ -37,11 +44,12 @@ namespace PersonalHub.Client
         private static readonly Color MeBg = Color.FromArgb("#F1EFE8");
         private static readonly Color AiBg = Color.FromArgb("#E6F1FB");
 
-        public ReviewChatPage(ReviewService svc, AiAssistService ai)
+        public ReviewChatPage(ReviewService svc, AiAssistService ai, VoiceService voice)
         {
             InitializeComponent();
             _svc = svc;
             _ai = ai;
+            _voice = voice;
 
             ToolbarItems.Add(new ToolbarItem
             {
@@ -63,10 +71,19 @@ namespace PersonalHub.Client
                 TitleEntry.Text = bundle.Review.Title;
                 _turns.Clear();
                 _items.Clear();
+                ChatList.Children.Clear(); // 重进复盘时先清掉旧气泡，避免叠加（语音加载是异步的）
                 foreach (var t in bundle.Turns)
                 {
-                    _turns.Add((t.Role, t.Text, (byte[]?)null));
-                    AddBubble(t.Role == 0 ? "我" : "AI", t.Text, t.Role == 0);
+                    byte[]? voice = null;
+                    if (t.HasVoice == 1)
+                    {
+                        var v = await _svc.VoiceAsync(t.Id);
+                        voice = v?.Audio;
+                    }
+                    _turns.Add(new Turn(t.Role, t.Text, null,
+                        t.HasVoice == 1, voice, t.VoiceDurationMs));
+                    AddBubble(t.Role == 0 ? "我" : "AI", t.Text, t.Role == 0,
+                        voice: voice, durationMs: t.VoiceDurationMs);
                 }
                 foreach (var kv in bundle.Sections)
                     foreach (var i in kv.Value)
@@ -81,10 +98,21 @@ namespace PersonalHub.Client
             AppendAi("想到啥说啥，不用整理完整。先说说这件事到底怎么回事？");
         }
 
-        private void AddBubble(string who, string text, bool isMe, byte[]? image = null)
+        private void AddBubble(string who, string text, bool isMe, byte[]? image = null,
+            byte[]? voice = null, long durationMs = 0)
         {
             var body = new VerticalStackLayout { Spacing = 3, Padding = new Thickness(10, 8) };
             body.Children.Add(new Label { Text = who, FontSize = 10, TextColor = Muted });
+
+            // 语音消息：▶ + 时长一行（点击整条气泡播放），下面跟转写文字
+            if (voice is { Length: > 0 })
+            {
+                string dur = FormatDuration(durationMs);
+                body.Children.Add(new Label
+                {
+                    Text = $"▶  {dur}", FontSize = 15, TextColor = Blue, FontAttributes = FontAttributes.Bold,
+                });
+            }
             if (!string.IsNullOrWhiteSpace(text))
                 body.Children.Add(new Label
                 {
@@ -105,8 +133,21 @@ namespace PersonalHub.Client
                 HorizontalOptions = isMe ? LayoutOptions.End : LayoutOptions.Start,
                 MaximumWidthRequest = 320,
             };
+            if (voice is { Length: > 0 })
+            {
+                var tap = new TapGestureRecognizer();
+                byte[] audio = voice;
+                tap.Tapped += (_, _) => _ = _voice.PlayAsync(audio);
+                bubble.GestureRecognizers.Add(tap);
+            }
             ChatList.Children.Add(bubble);
             _ = ScrollToBottomAsync();
+        }
+
+        private static string FormatDuration(long ms)
+        {
+            int sec = (int)Math.Round(ms / 1000d);
+            return $"{sec / 60}:{sec % 60:00}";
         }
 
         private async Task ScrollToBottomAsync()
@@ -118,6 +159,7 @@ namespace PersonalHub.Client
         private void AppendAi(string text, IReadOnlyList<string>? options = null)
         {
             AddBubble("AI", text, isMe: false);
+<<<<<<< HEAD
 
             // R46：候选解读做成可点的胶囊。点一下 = 把这句话当成"我认的说法"发出去，
             // 不是把 AI 的分析直接存进四段 —— 服务端仍只从用户这一句里摘。
@@ -146,6 +188,9 @@ namespace PersonalHub.Client
             }
 
             _turns.Add((1, text, null));
+=======
+            _turns.Add(new Turn(1, text, null));
+>>>>>>> 751f7c7ac76ccc5cad8e4ce1c0f1ba00487c95d9
         }
 
         private async void SendChoice(string choice)
@@ -175,9 +220,49 @@ namespace PersonalHub.Client
 
         private async void OnSendClicked(object? sender, EventArgs e) => await SendAsync();
 
+        private (byte[] Audio, long DurationMs)? _pendingVoice;
+
         private async void OnVoiceClicked(object? sender, EventArgs e)
         {
-            await DisplayAlert("还没实现", "语音输入先留个接口，用输入法的小麦克风就行。", "好");
+            if (_busy) return;
+            if (_voice.IsRecording)
+            {
+                // ---- 停止录音 ----
+                VoiceBtn.IsEnabled = false;
+                StatusLabel.Text = "处理中…";
+                StatusLabel.IsVisible = true;
+                var (audio, durationMs) = await _voice.StopRecordingAsync();
+                VoiceBtn.IsEnabled = true;
+                VoiceBtn.Text = "🎤";
+                VoiceBtn.BackgroundColor = Color.FromArgb("#F1EFE8");
+
+                if (audio.Length == 0)
+                {
+                    StatusLabel.Text = "没录到声音，再试一次";
+                    return;
+                }
+
+                _pendingVoice = (audio, durationMs);
+                // 语音气泡先显示（点它可重听）。文字这一环交给输入法语音转文字——
+                // 用键盘上的小麦克风说一句，落在输入框里，再点发送（AI 读的是这段文字）。
+                AddBubble("我", "（语音 · 点上方▶重听）", isMe: true, voice: audio, durationMs: durationMs);
+                StatusLabel.Text = "点输入框的小麦克风说一句当文字，再点发送";
+                Input.Focus();
+            }
+            else
+            {
+                // ---- 开始录音 ----
+                bool ok = await _voice.StartRecordingAsync();
+                if (!ok)
+                {
+                    await DisplayAlert("录不了", "没拿到麦克风权限，或这台设备不支持录音。", "好");
+                    return;
+                }
+                VoiceBtn.Text = "⏹";
+                VoiceBtn.BackgroundColor = Color.FromArgb("#F4D9D9");
+                StatusLabel.Text = "录音中…说完再点一次 ⏹";
+                StatusLabel.IsVisible = true;
+            }
         }
 
         private byte[]? _pendingImage;
@@ -205,7 +290,15 @@ namespace PersonalHub.Client
             if (_busy) return;
             string text = (Input.Text ?? string.Empty).Trim();
             var image = _pendingImage;
-            if (text.Length == 0 && image is null) return;
+            var voice = _pendingVoice;
+            if (text.Length == 0 && image is null && voice is null) return;
+            // 语音消息必须配一句文字（转写或手补）——AI 只认文字，不编内容
+            if (voice is not null && text.Length == 0)
+            {
+                StatusLabel.Text = "这段语音还没配文字，先补一句再发送";
+                StatusLabel.IsVisible = true;
+                return;
+            }
 
             _busy = true;
             SendBtn.IsEnabled = false;
@@ -213,10 +306,16 @@ namespace PersonalHub.Client
             StatusLabel.IsVisible = false;
             ImageBtn.BackgroundColor = Color.FromArgb("#F1EFE8");
             _pendingImage = null;
+            _pendingVoice = null;
 
-            string showText = text.Length == 0 ? "（发了一张图）" : text;
-            AddBubble("我", showText, isMe: true, image);
-            _turns.Add((0, text.Length == 0 ? "（图片）" : text, image));
+            // 语音气泡录音完成时已 AddBubble，这里只补进 _turns（不再重复画气泡）
+            if (voice is null)
+            {
+                string showText = text.Length == 0 ? "（发了一张图）" : text;
+                AddBubble("我", showText, isMe: true, image);
+            }
+            _turns.Add(new Turn(0, text.Length == 0 ? "（图片）" : text, image,
+                voice is not null, voice?.Audio, voice?.DurationMs ?? 0));
 
             try
             {
@@ -297,13 +396,15 @@ namespace PersonalHub.Client
                 await _svc.AddItemsAsync(review.Id, s, group);
             }
 
-            // 对话轮次落库（含图片）：先清旧的，重开会话再「完成」不会重复
+            // 对话轮次落库（含图片/语音）：先清旧的，重开会话再「完成」不会重复
             await _svc.ClearTurnsAsync(review.Id);
-            foreach (var (role, text, image) in _turns)
+            foreach (var t in _turns)
             {
-                var turn = await _svc.AddTurnAsync(review.Id, role, text);
-                if (image is { Length: > 0 })
-                    await _svc.AttachImageAsync(turn.Id, image);
+                var turn = await _svc.AddTurnAsync(review.Id, t.Role, t.Text);
+                if (t.Image is { Length: > 0 })
+                    await _svc.AttachImageAsync(turn.Id, t.Image);
+                if (t.HasVoice && t.Voice is { Length: > 0 })
+                    await _svc.AttachVoiceAsync(turn.Id, t.Voice, t.DurationMs);
             }
 
             await _svc.FinishAsync(review.Id, title);

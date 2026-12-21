@@ -79,6 +79,16 @@ namespace personalHub.Server.Data
         [Column("image")]
         public byte[]? Image { get; set; }
 
+        // R45：语音消息。文字在 Text 里，audio 是本体。
+        [Column("has_voice")]
+        public int HasVoice { get; set; }
+
+        [Column("audio")]
+        public byte[]? Audio { get; set; }
+
+        [Column("voice_duration_ms")]
+        public long VoiceDurationMs { get; set; }
+
         [Column("created_at")]
         public long CreatedAt { get; set; }
 

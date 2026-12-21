@@ -39,8 +39,12 @@ namespace PersonalHub.Client.Data
         /// <summary>设置的时间 "HH:mm"，空=没设置（非强制）。</summary>
         public string DayTime { get; set; } = string.Empty;
 
-        /// <summary>提醒开关。UI 保留，本版不实现（用户明确要求"先留空"）。</summary>
-        public bool ReminderOn { get; set; }
+        /// <summary>
+        /// 提醒时刻（R46，多选）：逗号分隔的"提前分钟数"，如 "0,15,60" = 发生时 / 15分钟前 / 1小时前。
+        /// 0=待办发生时；正数=提前 N 分钟；空串=不提醒。自定义时刻也存进这里。
+        /// 纯本地（todo_rules 不同步），到点由 TodoReminderService 排系统通知。
+        /// </summary>
+        public string ReminderMinutes { get; set; } = string.Empty;
 
         /// <summary>true=目标小项（卡左束红）/ false=普通待办（蓝）。目标小项重复定死为无。</summary>
         public bool IsGoalStep { get; set; }

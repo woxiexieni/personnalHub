@@ -119,6 +119,9 @@ namespace PersonalHub.Client
             Routing.RegisterRoute(
                 RecordCatalog.TodoDetailRoute,
                 new ServiceRouteFactory(typeof(TodoDetailPage)));
+            Routing.RegisterRoute(
+                RecordCatalog.ReminderRoute,   // R46：待办提醒设置
+                new ServiceRouteFactory(typeof(ReminderPage)));
 
             // R41：问题本（概览卡片进）+ 详情（列表点问题进）
             Routing.RegisterRoute(

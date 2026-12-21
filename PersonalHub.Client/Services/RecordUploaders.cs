@@ -507,15 +507,16 @@ namespace PersonalHub.Client.Services
         }
     }
 
-    /// <summary>复盘对话轮次上传器（R43）：图片按条装载（占位，AI 不读）。</summary>
+    /// <summary>复盘对话轮次上传器（R43/R45）：图片、语音按条装载（AI 不读媒体内容）。</summary>
     public sealed class ChatTurnUploader : IRecordUploader<LocalChatTurn>
     {
         private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
         private readonly ServerConnection _conn;
         private readonly ReviewChatImageStore _images;
-        public ChatTurnUploader(ServerConnection conn, ReviewChatImageStore images)
+        private readonly ReviewChatVoiceStore _voices;
+        public ChatTurnUploader(ServerConnection conn, ReviewChatImageStore images, ReviewChatVoiceStore voices)
         {
-            _conn = conn; _images = images;
+            _conn = conn; _images = images; _voices = voices;
         }
         public string DisplayName => "复盘对话";
 
@@ -525,9 +526,16 @@ namespace PersonalHub.Client.Services
             await _conn.EnsureAsync().ConfigureAwait(false);
             foreach (var t in items)
             {
-                if (t.HasImage == 0) continue;
-                var img = await _images.GetAsync(t.Id).ConfigureAwait(false);
-                t.ImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+                if (t.HasImage == 1)
+                {
+                    var img = await _images.GetAsync(t.Id).ConfigureAwait(false);
+                    t.ImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+                }
+                if (t.HasVoice == 1)
+                {
+                    var v = await _voices.GetAsync(t.Id).ConfigureAwait(false);
+                    t.VoiceBytes = v?.Audio ?? Array.Empty<byte>();
+                }
             }
             var request = new UploadChatTurnsRequest();
             request.Turns.AddRange(items.Select(x => x.ToProto()));

@@ -25,6 +25,7 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalReviewItem> _items;
         private readonly LocalRecordStore<LocalChatTurn> _turns;
         private readonly ReviewChatImageStore _images;
+        private readonly ReviewChatVoiceStore _voices;
         private readonly LocalRecordStore<LocalIdea> _ideas;
 
         public ReviewService(
@@ -32,12 +33,14 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalReviewItem> items,
             LocalRecordStore<LocalChatTurn> turns,
             ReviewChatImageStore images,
+            ReviewChatVoiceStore voices,
             LocalRecordStore<LocalIdea> ideas)
         {
             _reviews = reviews;
             _items = items;
             _turns = turns;
             _images = images;
+            _voices = voices;
             _ideas = ideas;
         }
 
@@ -207,6 +210,24 @@ namespace PersonalHub.Client.Services
             await _turns.UpdateAsync(t).ConfigureAwait(false);
             await _images.SaveAsync(new ChatImage { TurnId = turnId, Jpeg = jpeg, UpdatedAt = t.UpdatedAt })
                 .ConfigureAwait(false);
+        }
+
+        public Task<ChatVoice?> VoiceAsync(string turnId) => _voices.GetAsync(turnId);
+
+        /// <summary>给一轮对话挂上语音本体（R45）。转写文字已在 AddTurnAsync 的 text 里。</summary>
+        public async Task AttachVoiceAsync(string turnId, byte[] audio, long durationMs, CancellationToken ct = default)
+        {
+            var all = await _turns.GetAllAsync().ConfigureAwait(false);
+            var t = all.FirstOrDefault(x => x.Id == turnId);
+            if (t is null) return;
+            t.HasVoice = 1;
+            t.VoiceDurationMs = durationMs;
+            t.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+            await _turns.UpdateAsync(t).ConfigureAwait(false);
+            await _voices.SaveAsync(new ChatVoice
+            {
+                TurnId = turnId, Audio = audio, DurationMs = durationMs, UpdatedAt = t.UpdatedAt,
+            }).ConfigureAwait(false);
         }
 
         /// <summary>清掉这次复盘已有的对话轮次（软删）。重写对话前调用，避免重复。</summary>

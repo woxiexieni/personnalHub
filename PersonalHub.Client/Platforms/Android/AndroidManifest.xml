@@ -45,6 +45,14 @@
 	<uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 	<uses-permission android:name="android.permission.INTERNET" />
 
+	<!-- R45：语音消息录音。运行时权限由 Permissions.Microphone 在点击录音时申请。 -->
+	<uses-permission android:name="android.permission.RECORD_AUDIO" />
+
+	<!-- R46：待办提醒。精确闹钟权限（Android 12+/API31+），让通知准点弹；
+	     Android 13+ 通知权限用已有的 POST_NOTIFICATIONS，由插件在首次排程时申请。 -->
+	<uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
+	<uses-permission android:name="android.permission.USE_EXACT_ALARM" />
+
 	<!-- R13 自动时间片：前台服务采集屏幕亮灭/网络切换/前台应用。
 	     FOREGROUND_SERVICE(_SPECIAL_USE)：Android 14+ 要求前台服务声明类型（specialUse），
 	     service 节点的类型由 C# [Service] 特性生成（见 SegmentForegroundService）。

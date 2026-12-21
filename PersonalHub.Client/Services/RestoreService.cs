@@ -56,6 +56,7 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalReviewItem> _reviewItems;
         private readonly LocalRecordStore<LocalChatTurn> _chatTurns;
         private readonly ReviewChatImageStore _chatImages;
+        private readonly ReviewChatVoiceStore _chatVoices;
         private readonly SemaphoreSlim _gate = new(1, 1);
 
         public RestoreService(
@@ -78,7 +79,8 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalReview> reviews,
             LocalRecordStore<LocalReviewItem> reviewItems,
             LocalRecordStore<LocalChatTurn> chatTurns,
-            ReviewChatImageStore chatImages)
+            ReviewChatImageStore chatImages,
+            ReviewChatVoiceStore chatVoices)
         {
             _conn = conn;
             _records = records;
@@ -100,6 +102,7 @@ namespace PersonalHub.Client.Services
             _reviewItems = reviewItems;
             _chatTurns = chatTurns;
             _chatImages = chatImages;
+            _chatVoices = chatVoices;
         }
 
         /// <summary>本地这台设备一共存了多少条（八类合计）。0 = 全新的空设备。</summary>
@@ -363,11 +366,17 @@ namespace PersonalHub.Client.Services
                     var rows = r.Turns.Select(x => x.ToLocalChatTurn()).ToList();
                     foreach (var row in rows)
                     {
-                        if (row.ImageBytes.Length == 0) continue;
-                        await _chatImages.SaveAsync(new ChatImage
-                        {
-                            TurnId = row.Id, Jpeg = row.ImageBytes, UpdatedAt = row.UpdatedAt,
-                        }).ConfigureAwait(false);
+                        if (row.ImageBytes.Length > 0)
+                            await _chatImages.SaveAsync(new ChatImage
+                            {
+                                TurnId = row.Id, Jpeg = row.ImageBytes, UpdatedAt = row.UpdatedAt,
+                            }).ConfigureAwait(false);
+                        if (row.VoiceBytes.Length > 0)
+                            await _chatVoices.SaveAsync(new ChatVoice
+                            {
+                                TurnId = row.Id, Audio = row.VoiceBytes,
+                                DurationMs = row.VoiceDurationMs, UpdatedAt = row.UpdatedAt,
+                            }).ConfigureAwait(false);
                     }
                     return rows;
                 }, now, ct).ConfigureAwait(false));

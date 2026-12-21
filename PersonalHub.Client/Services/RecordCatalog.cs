@@ -63,6 +63,9 @@ namespace PersonalHub.Client.Services
         /// <summary>R33：待办详情（带 ?id=）。从日历页点卡片进，不在目录里。</summary>
         public const string TodoDetailRoute = "todo/detail";
 
+        /// <summary>R46：待办提醒设置（带 ?id= 想法 id）。从待办编辑/详情页进。</summary>
+        public const string ReminderRoute = "todo/reminder";
+
         /// <summary>问题卡列表路由（R7.1）：随时可翻的"债"清单。</summary>
         public const string ProblemRoute = "problem/list";
 
