@@ -23,6 +23,7 @@ namespace PersonalHub.Client
         private readonly LocalRecordStore<LocalIdea> _ideas;
         private readonly RecordSyncService<LocalIdea> _ideaSync;
         private readonly TodoService _todos;
+        private readonly TodoReminderService _reminder;
 
         /// <summary>日历页点 + 时带过来的锚点日期（一次性待办落在那天）。</summary>
         public string Day { get; set; } = string.Empty;
@@ -41,12 +42,14 @@ namespace PersonalHub.Client
         public TodoEntryPage(
             LocalRecordStore<LocalIdea> ideas,
             RecordSyncService<LocalIdea> ideaSync,
-            TodoService todos)
+            TodoService todos,
+            TodoReminderService reminder)
         {
             InitializeComponent();
             _ideas = ideas;
             _ideaSync = ideaSync;
             _todos = todos;
+            _reminder = reminder;
 
             BuildRepeatChips();
             ApplyRepeatUi();
@@ -171,6 +174,7 @@ namespace PersonalHub.Client
         protected override async void OnAppearing()
         {
             base.OnAppearing();
+            await RefreshReminderLabelAsync(); // 从提醒页返回时刷新按钮文字
             if (_loadedEdit || string.IsNullOrEmpty(Id)) return;
             _loadedEdit = true;
 
@@ -229,16 +233,70 @@ namespace PersonalHub.Client
         }
 
         // ============================================================
+        // 提醒（R46）
+        // ============================================================
+
+        private async void OnReminderClicked(object? sender, EventArgs e)
+        {
+            // 新建态 Id 为空：先自动保存当前表单，拿到 ideaId 再进提醒页（不让用户先保存再回来）
+            string? targetId = Id;
+            if (string.IsNullOrEmpty(targetId))
+            {
+                targetId = await SaveCoreAsync();
+                if (targetId is null) return; // 内容没填，StatusLabel 已提示
+                Id = targetId;               // 记住：从提醒页返回后 OnAppearing 能刷新按钮文字
+                _editing = true;
+                _editingIdea = await _ideas.FindAsync(targetId);
+            }
+            await Shell.Current.GoToAsync($"{RecordCatalog.ReminderRoute}?id={Uri.EscapeDataString(targetId)}");
+        }
+
+        private async Task RefreshReminderLabelAsync()
+        {
+            if (string.IsNullOrEmpty(Id)) return;
+            var rule = await _todos.GetRuleAsync(Id);
+            int n = TodoReminderService.ParseMinutes(rule?.ReminderMinutes).Count;
+            ReminderBtn.Text = n > 0 ? $"⏰ 已设 {n} 个提醒 ›" : "⏰ 到点提醒 ›";
+        }
+
+        // ============================================================
         // 保存
         // ============================================================
 
         private async void OnSave(object? sender, EventArgs e)
         {
+            string? savedId = await SaveCoreAsync();
+            if (savedId is null) return; // 校验没过，StatusLabel 已写好原因
+
+            TextEditor.Text = string.Empty;
+            StatusLabel.Text = _repeatMode == 1
+                ? "已加入：去日历点「打卡」攒进度。"
+                : "已加入待办，去日历或四象限就能看到。";
+
+            _pickedCategory = string.Empty;
+            RewardEntry.Text = string.Empty;
+            RewardHint.Text = "奖励库 · 点一个填进待办";
+            RewardChosen.Text = string.Empty;
+            RewardChosen.IsVisible = false;
+
+            _ = _ideaSync.SyncAsync();
+
+            // 编辑保存完直接回上一页（象限/日历会自己重读）
+            if (_editing && Shell.Current.Navigation.NavigationStack.Count > 1)
+                await Shell.Current.GoToAsync("..");
+        }
+
+        /// <summary>
+        /// 把当前表单存成待办 + 规则，返回 ideaId；校验失败返回 null（StatusLabel 写明原因）。
+        /// 抽出来给「保存」和「点提醒」共用：点提醒时先自动保存，避免新建态 Id 为空被拦。
+        /// </summary>
+        private async Task<string?> SaveCoreAsync()
+        {
             string text = (TextEditor.Text ?? string.Empty).Trim();
             if (text.Length == 0)
             {
                 StatusLabel.Text = "先写点什么。一句话就够。";
-                return;
+                return null;
             }
 
             int target = ParsePositive(TargetEntry.Text, 5);
@@ -273,12 +331,12 @@ namespace PersonalHub.Client
                     if (window < 1)
                     {
                         StatusLabel.Text = "截止日期早于开始日，请换一个日期。";
-                        return;
+                        return null;
                     }
                     if (window < target)
                     {
                         StatusLabel.Text = $"从 {startKey} 到 {deadlineKey} 只有 {window} 天，打不满 {target} 次卡 —— 把截止日期往后挪，或把目标次数调小。";
-                        return;
+                        return null;
                     }
                 }
             }
@@ -329,7 +387,7 @@ namespace PersonalHub.Client
             rule.Reward = _repeatMode == 1 ? (RewardEntry.Text ?? string.Empty).Trim() : string.Empty;
             rule.DayTime = TimeField.Time == TimeSpan.Zero ? string.Empty
                 : $"{TimeField.Time.Hours:00}:{TimeField.Time.Minutes:00}";
-            rule.ReminderOn = false;   // UI 保留，本版不实现
+            // ReminderMinutes 由「提醒设置」页写入，这里不碰（编辑时保留用户已选的提醒时刻）
             // IsGoalStep 保留原值（新建默认 false：目标小项不在本页建，它来自目标系统）
             // 一次性：今天=未设（靠 RoundStart 锚点）；重复：没填截止日期=0（窗口从 RoundStart + WindowDays 推）
             rule.Deadline = _repeatMode == 0
@@ -338,28 +396,16 @@ namespace PersonalHub.Client
             // 编辑时若从重复改成一次性（或反过来），收口状态清零，让新形态能正常铺卡
             if (editing && existingRule is not null) rule.Retired = false;
             await _todos.SaveRuleAsync(rule);
+            await _reminder.RescheduleAsync(ideaId); // R46：按新规则重排提醒
 
             // 就地学：手打或从库选的奖励都收进库，下次一点就有。纯本地，不进同步。
             string rewardText = (RewardEntry.Text ?? string.Empty).Trim();
             if (_repeatMode == 1 && rewardText.Length > 0)
                 RewardLibrary.Learn(rewardText, _pickedCategory);
 
-            TextEditor.Text = string.Empty;
-            StatusLabel.Text = _repeatMode == 1
-                ? $"已加入：{target} 次 / {window} 天内打卡。去日历点「打卡」攒进度。"
-                : "已加入待办，去日历或四象限就能看到。";
-
-            _pickedCategory = string.Empty;
-            RewardEntry.Text = string.Empty;
-            RewardHint.Text = "奖励库 · 点一个填进待办";
-            RewardChosen.Text = string.Empty;
-            RewardChosen.IsVisible = false;
-
             _ = _ideaSync.SyncAsync();
 
-            // 编辑保存完直接回上一页（象限/日历会自己重读）
-            if (editing && Shell.Current.Navigation.NavigationStack.Count > 1)
-                await Shell.Current.GoToAsync("..");
+            return ideaId;
         }
 
         private static int ParsePositive(string? s, int fallback)

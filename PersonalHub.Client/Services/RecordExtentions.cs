@@ -424,12 +424,15 @@ namespace Personalhub
             Deleted = i.Deleted,
         };
 
-        /// <summary>对话轮次 → proto。图片本体走瞬态字段（[Ignore]）映射成 bytes。</summary>
+        /// <summary>对话轮次 → proto。图片/语音本体走瞬态字段（[Ignore]）映射成 bytes。</summary>
         public static ChatTurn ToProto(this LocalChatTurn t) => new()
         {
             Id = t.Id, ReviewId = t.ReviewId ?? string.Empty, Role = t.Role,
             Text = t.Text ?? string.Empty, ImageMark = t.HasImage,
             Image = Google.Protobuf.ByteString.CopyFrom(t.ImageBytes ?? Array.Empty<byte>()),
+            VoiceMark = t.HasVoice,
+            Audio = Google.Protobuf.ByteString.CopyFrom(t.VoiceBytes ?? Array.Empty<byte>()),
+            VoiceDurationMs = t.VoiceDurationMs,
             CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt == 0 ? t.CreatedAt : t.UpdatedAt,
             Deleted = t.Deleted,
         };
@@ -438,6 +441,9 @@ namespace Personalhub
             Id = t.Id, ReviewId = t.ReviewId ?? string.Empty, Role = t.Role,
             Text = t.Text ?? string.Empty, HasImage = t.ImageMark,
             ImageBytes = t.Image?.ToByteArray() ?? Array.Empty<byte>(),
+            HasVoice = t.VoiceMark,
+            VoiceBytes = t.Audio?.ToByteArray() ?? Array.Empty<byte>(),
+            VoiceDurationMs = t.VoiceDurationMs,
             CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt == 0 ? t.CreatedAt : t.UpdatedAt,
             Deleted = t.Deleted,
         };

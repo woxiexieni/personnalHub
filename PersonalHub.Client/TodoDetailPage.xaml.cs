@@ -21,6 +21,7 @@ namespace PersonalHub.Client
         private static readonly Color DotGreen = Color.FromArgb("#4A8F3C");
 
         private readonly TodoService _todos;
+        private readonly TodoReminderService _reminder;
         private TodoCard? _card;
 
         private string _id = string.Empty;
@@ -34,10 +35,11 @@ namespace PersonalHub.Client
             }
         }
 
-        public TodoDetailPage(TodoService todos)
+        public TodoDetailPage(TodoService todos, TodoReminderService reminder)
         {
             InitializeComponent();
             _todos = todos;
+            _reminder = reminder;
         }
 
         protected override void OnAppearing()
@@ -116,6 +118,35 @@ namespace PersonalHub.Client
             foreach (var (key, value) in rows)
                 detailStack.Children.Add(MakeRow(key, value));
             Body.Children.Add(detailCard);
+
+            // R46：提醒入口（可点，跳提醒设置页）
+            int reminderCount = TodoReminderService.ParseMinutes(card.Rule?.ReminderMinutes).Count;
+            var reminderCard = MakeCard(out var reminderStack);
+            var reminderRow = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+                {
+                    new ColumnDefinition(72), new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto),
+                },
+                ColumnSpacing = 10,
+            };
+            var reminderKey = new Label { Text = "提醒", FontSize = 12, TextColor = Muted, VerticalOptions = LayoutOptions.Center };
+            var reminderText = new Label
+            {
+                Text = reminderCount > 0 ? $"已设 {reminderCount} 个" : "未设置",
+                FontSize = 13, TextColor = reminderCount > 0 ? DotGreen : Muted, VerticalOptions = LayoutOptions.Center,
+            };
+            var arrow = new Label { Text = "›", FontSize = 18, TextColor = LinkBlue, VerticalOptions = LayoutOptions.Center };
+            reminderRow.Add(reminderKey, 0, 0);
+            reminderRow.Add(reminderText, 0, 1);
+            reminderRow.Add(arrow, 0, 2);
+            reminderStack.Children.Add(reminderRow);
+            var rTap = new TapGestureRecognizer();
+            string rid = _id;
+            rTap.Tapped += (_, _) => _ = Shell.Current.GoToAsync(
+                $"{RecordCatalog.ReminderRoute}?id={Uri.EscapeDataString(rid)}");
+            reminderCard.GestureRecognizers.Add(rTap);
+            Body.Children.Add(reminderCard);
 
             // 重复规则 / 进度
             if (card.IsRepeat && card.Rule is not null)
@@ -230,6 +261,9 @@ namespace PersonalHub.Client
                 {
                     await _todos.MarkIdeaDoneAsync(card.Idea.Id, !card.Done);
                     StatusLabel.Text = card.Done ? "已取消落实" : "已落实 ✓";
+                    // R46：一次性待办落实后不再提醒；取消落实则按当前规则重排
+                    if (card.Done) await _reminder.RescheduleAsync(card.Idea.Id);
+                    else await _reminder.CancelAsync(card.Idea.Id);
                 }
                 await ReloadAsync();
             }
@@ -362,6 +396,7 @@ namespace PersonalHub.Client
         private async Task OnGiveUpAsync(TodoCard card)
         {
             await _todos.RetireAsVoidAsync(card.Idea.Id);
+            await _reminder.CancelAsync(card.Idea.Id); // R46：放弃后不再提醒
             StatusLabel.Text = "已放弃（留在库里，标为作废）。";
             await ReloadAsync();
         }

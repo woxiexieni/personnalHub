@@ -1,4 +1,7 @@
 ﻿using Microsoft.Extensions.Logging;
+using Plugin.Maui.Audio;
+using Plugin.LocalNotification;
+using Plugin.LocalNotification.AndroidOption;
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 using PersonalHub.Client.common.SysSet;
@@ -31,6 +34,21 @@ namespace PersonalHub.Client
             var builder = MauiApp.CreateBuilder();
             builder
                 .UseMauiApp<App>()
+                .AddAudio()                  // R45：录音/播放（Plugin.Maui.Audio，纯本地）
+                .UseLocalNotification(cfg => // R46：待办提醒（系统级通知 + 振动）
+                {
+#if ANDROID
+                    cfg.AddAndroid(a => a.AddChannel(new NotificationChannelRequest
+                    {
+                        Id = TodoReminderService.ChannelId,
+                        Name = "待办提醒",
+                        Description = "待办到点提醒",
+                        Importance = AndroidImportance.High, // 弹横幅 + 可振动
+                        EnableVibration = true,  // 振动
+                        VibrationPattern = new long[] { 0, 300, 150, 300 },
+                    }));
+#endif
+                })
                 .ConfigureFonts(fonts =>
                 {
                     fonts.AddFont("OpenSans-Regular.ttf", "OpenSansRegular");
@@ -90,6 +108,7 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton(new LocalRecordStore<LocalReviewItem>(dbPath));
             builder.Services.AddSingleton(new LocalRecordStore<LocalChatTurn>(dbPath));
             builder.Services.AddSingleton(new ReviewChatImageStore(dbPath));
+            builder.Services.AddSingleton(new ReviewChatVoiceStore(dbPath)); // R45：语音本体
             builder.Services.AddSingleton<ReviewService>();
 
             // R32：日历/待办（纯本地表 todo_rules / todo_checkins，不走同步四件套）。
@@ -97,6 +116,7 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton(new LocalRecordStore<LocalTodoRule>(dbPath));
             builder.Services.AddSingleton(new LocalRecordStore<LocalTodoCheckin>(dbPath));
             builder.Services.AddSingleton<TodoService>();
+            builder.Services.AddSingleton<TodoReminderService>(); // R46：待办到点系统通知 + 振动
 
             // R7.1：问题卡 —— 控制环的"还债"层。
             // R7.2 起上服务端（表 + 上传 + 恢复）：判据/试法/证据是慢慢攒的长期资产，
@@ -176,6 +196,9 @@ namespace PersonalHub.Client
             // AI 助手（§27）：只有用户点按钮时才会走到这里；key 在服务端 ai.json，客户端拿不到。
             builder.Services.AddSingleton<AiAssistService>();
 
+            // R45：语音消息。录音/播放由 AddAudio() 注册，VoiceService 只依赖 IAudioManager。
+            builder.Services.AddSingleton<VoiceService>();
+
             // ===== 统计：状态页的数据来源（档位 → 服务端算好的结构结果）=====
             // 不做本地聚合：本地只有 30 天副本，拿它算"本月/本年"必然缺数据。
             builder.Services.AddSingleton<StatsService>();
@@ -209,6 +232,7 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton<CalendarTodoPage>();  // 概览 → 日历/待办（R32；单例避免每次回来重建月历）
             builder.Services.AddTransient<TodoEntryPage>();     // 日历页 + 号 → 新增待办（R32）
             builder.Services.AddTransient<TodoDetailPage>();    // 日历页卡片 → 待办详情（R33）
+            builder.Services.AddTransient<ReminderPage>();      // 待办编辑/详情 → 提醒设置（R46）
             builder.Services.AddTransient<QuestionListPage>();  // 概览 → 问题本（R41）
             builder.Services.AddTransient<ReviewListPage>();    // 概览 → 复盘本（R43）
             builder.Services.AddTransient<ReviewChatPage>();    // 复盘列表 ＋ → 与 AI 对话（R43）
@@ -245,6 +269,13 @@ namespace PersonalHub.Client
 
             // R22：换库检测挂在所有同步器之后，订阅 ServerConnection.ServerChanged。
             app.Services.GetRequiredService<ServerSwitchService>().Start();
+
+            // R46：待办提醒 —— 启动后台全量重排一次（改过系统时间/通知被系统清过时兜底）。
+            _ = Task.Run(async () =>
+            {
+                try { await app.Services.GetRequiredService<TodoReminderService>().RescheduleAllAsync().ConfigureAwait(false); }
+                catch { /* 提醒重排失败不影响启动 */ }
+            });
 
             // R12：自动记账 —— 把待确认流水的 store 交给静态捕获桥。
             // Android 通知监听服务在 DI 容器外面（系统直接绑定它），只能走静态入口。

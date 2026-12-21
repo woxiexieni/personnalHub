@@ -102,6 +102,9 @@ namespace personalHub.Server.Data
                     Id = t.Id, ReviewId = t.ReviewId, Role = t.Role,
                     Text = t.Text ?? string.Empty, HasImage = t.ImageMark,
                     Image = t.Image?.ToByteArray() ?? Array.Empty<byte>(),
+                    HasVoice = t.VoiceMark,
+                    Audio = t.Audio?.ToByteArray() ?? Array.Empty<byte>(),
+                    VoiceDurationMs = t.VoiceDurationMs,
                     CreatedAt = t.CreatedAt, UpdatedAt = t.UpdatedAt, Deleted = 0,
                 };
                 if (old is not null) row.Deleted = old.Deleted;
@@ -185,6 +188,9 @@ namespace personalHub.Server.Data
             Id = r.Id, ReviewId = r.ReviewId ?? string.Empty, Role = r.Role,
             Text = r.Text ?? string.Empty, ImageMark = r.HasImage,
             Image = r.Image is { Length: > 0 } ? ByteString.CopyFrom(r.Image) : ByteString.Empty,
+            VoiceMark = r.HasVoice,
+            Audio = r.Audio is { Length: > 0 } ? ByteString.CopyFrom(r.Audio) : ByteString.Empty,
+            VoiceDurationMs = r.VoiceDurationMs,
             CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt, Deleted = r.Deleted != 0,
         };
     }
