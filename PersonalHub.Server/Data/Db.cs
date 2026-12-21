@@ -149,6 +149,11 @@ namespace personalHub.Server.Data
             EnsureColumn("chat_turns", "audio",             "BLOB", "NULL");
             EnsureColumn("chat_turns", "voice_duration_ms", "INTEGER NOT NULL DEFAULT 0", "0");
 
+            // R48：回答语音。老行补 0 / NULL（无语音）。
+            EnsureColumn("answers", "voice_mark",        "INTEGER NOT NULL DEFAULT 0", "0");
+            EnsureColumn("answers", "audio",             "BLOB", "NULL");
+            EnsureColumn("answers", "voice_duration_ms", "INTEGER NOT NULL DEFAULT 0", "0");
+
             // R11：计划行动的二次分类（0 能干的 / 1 计划）+ 四象限两个布尔。
             // 老行全部落 0 = 能干的。刻意不猜：判错的代价不对称，
             // 高估"能做"撞一次就知道，低估则会让小事永远动不了。

@@ -52,6 +52,7 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalAnswer> _answers;
         private readonly ArtifactImageStore _artifactImages;
         private readonly AnswerImageStore _answerImages;
+        private readonly AnswerVoiceStore _answerVoices;
         private readonly LocalRecordStore<LocalReview> _reviews;
         private readonly LocalRecordStore<LocalReviewItem> _reviewItems;
         private readonly LocalRecordStore<LocalChatTurn> _chatTurns;
@@ -76,6 +77,7 @@ namespace PersonalHub.Client.Services
             LocalRecordStore<LocalAnswer> answers,
             ArtifactImageStore artifactImages,
             AnswerImageStore answerImages,
+            AnswerVoiceStore answerVoices,
             LocalRecordStore<LocalReview> reviews,
             LocalRecordStore<LocalReviewItem> reviewItems,
             LocalRecordStore<LocalChatTurn> chatTurns,
@@ -98,6 +100,7 @@ namespace PersonalHub.Client.Services
             _answers = answers;
             _artifactImages = artifactImages;
             _answerImages = answerImages;
+            _answerVoices = answerVoices;
             _reviews = reviews;
             _reviewItems = reviewItems;
             _chatTurns = chatTurns;
@@ -309,7 +312,7 @@ namespace PersonalHub.Client.Services
                     return r.Questions.Select(x => x.ToLocalQuestion()).ToList();
                 }, now, ct).ConfigureAwait(false));
 
-                // 回答：图片 bytes 写回 answer_images 附属表（同成果图）。
+                // 回答：图片/语音 bytes 写回各自附属表（同成果图）。
                 lines.Add(await StepAsync("问题本回答", _answers, progress, async c =>
                 {
                     var r = await _conn.NewQuestionClient()
@@ -321,13 +324,25 @@ namespace PersonalHub.Client.Services
                     var rows = r.Answers.Select(x => x.ToLocalAnswer()).ToList();
                     foreach (var row in rows)
                     {
-                        if (row.ArtifactImageBytes.Length == 0) continue;
-                        await _answerImages.SaveAsync(new AnswerImage
+                        if (row.ArtifactImageBytes.Length > 0)
                         {
-                            AnswerId = row.Id,
-                            Jpeg = row.ArtifactImageBytes,
-                            UpdatedAt = row.UpdatedAt,
-                        }).ConfigureAwait(false);
+                            await _answerImages.SaveAsync(new AnswerImage
+                            {
+                                AnswerId = row.Id,
+                                Jpeg = row.ArtifactImageBytes,
+                                UpdatedAt = row.UpdatedAt,
+                            }).ConfigureAwait(false);
+                        }
+                        if (row.ArtifactAudioBytes.Length > 0)
+                        {
+                            await _answerVoices.SaveAsync(new AnswerVoice
+                            {
+                                AnswerId = row.Id,
+                                Audio = row.ArtifactAudioBytes,
+                                DurationMs = row.VoiceDurationMs,
+                                UpdatedAt = row.UpdatedAt,
+                            }).ConfigureAwait(false);
+                        }
                     }
                     return rows;
                 }, now, ct).ConfigureAwait(false));

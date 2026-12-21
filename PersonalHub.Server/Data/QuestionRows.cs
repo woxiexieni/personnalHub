@@ -44,6 +44,16 @@ namespace personalHub.Server.Data
         [Column("artifact_image")]
         public byte[]? ArtifactImage { get; set; }
 
+        // R48：回答语音。本体直接 BLOB 存在行里（服务端不拆附属表，和 image 同口径）。
+        [Column("voice_mark")]
+        public int VoiceMark { get; set; }
+
+        [Column("audio")]
+        public byte[]? Audio { get; set; }
+
+        [Column("voice_duration_ms")]
+        public long VoiceDurationMs { get; set; }
+
         [Column("created_at")]
         public long CreatedAt { get; set; }
 

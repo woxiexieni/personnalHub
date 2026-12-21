@@ -159,7 +159,6 @@ namespace PersonalHub.Client
         private void AppendAi(string text, IReadOnlyList<string>? options = null)
         {
             AddBubble("AI", text, isMe: false);
-<<<<<<< HEAD
 
             // R46：候选解读做成可点的胶囊。点一下 = 把这句话当成"我认的说法"发出去，
             // 不是把 AI 的分析直接存进四段 —— 服务端仍只从用户这一句里摘。
@@ -187,10 +186,7 @@ namespace PersonalHub.Client
                 ChatList.Children.Add(chips);
             }
 
-            _turns.Add((1, text, null));
-=======
             _turns.Add(new Turn(1, text, null));
->>>>>>> 751f7c7ac76ccc5cad8e4ce1c0f1ba00487c95d9
         }
 
         private async void SendChoice(string choice)
@@ -203,7 +199,7 @@ namespace PersonalHub.Client
             // 四段分拣才会把它当用户原话，而且他能继续补一句"但不是因为…"。
             string line = "我觉得是：" + choice;
             AddBubble("我", line, isMe: true);
-            _turns.Add((0, line, null));
+            _turns.Add(new Turn(0, line, null));
 
             try
             {

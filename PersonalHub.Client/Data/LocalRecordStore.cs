@@ -105,6 +105,9 @@ namespace PersonalHub.Client.Data
 
             // R36：逾期 5 步法②「缩小」的 60 分最小版正文。老规则补空串（= 没缩过，显示原文）。
             ("todo_rules", "ShrunkText", "TEXT NOT NULL DEFAULT ''"),
+
+            // R48：回答语音时长。老回答补 0（= 没有语音）。音频本体在 answer_voices 表。
+            ("answers", "VoiceDurationMs", "INTEGER NOT NULL DEFAULT 0"),
         };
 
         /// <summary>

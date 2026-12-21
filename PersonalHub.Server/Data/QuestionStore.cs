@@ -79,7 +79,8 @@ namespace personalHub.Server.Data
             if (a.Id.Length == 0) a.Id = Guid.NewGuid().ToString("N");
             if (a.CreatedAt == 0) a.CreatedAt = now;
             a.Text = (a.Text ?? string.Empty).Trim();
-            if (a.Text.Length == 0 && a.ArtifactImage is null)
+            bool hasAudio = a.VoiceMark == 1 || (a.Audio?.Length ?? 0) > 0;
+            if (a.Text.Length == 0 && a.ArtifactImage is null && !hasAudio)
                 return QuestionSaveResult.Fail("回答正文不能为空");
             a.QuestionId ??= string.Empty;
 
@@ -94,6 +95,9 @@ namespace personalHub.Server.Data
                     Id = a.Id, QuestionId = a.QuestionId, Text = a.Text,
                     ArtifactKind = a.ArtifactKind, ArtifactText = a.ArtifactText ?? string.Empty,
                     ArtifactImage = a.ArtifactImage?.ToByteArray() ?? Array.Empty<byte>(),
+                    VoiceMark = hasAudio ? 1 : 0,
+                    Audio = a.Audio?.ToByteArray() ?? Array.Empty<byte>(),
+                    VoiceDurationMs = a.VoiceDurationMs,
                     CreatedAt = a.CreatedAt, UpdatedAt = a.UpdatedAt, Deleted = 0,
                 };
                 if (old is not null) row.Deleted = old.Deleted;
@@ -162,6 +166,9 @@ namespace personalHub.Server.Data
             ArtifactKind = r.ArtifactKind, ArtifactText = r.ArtifactText ?? string.Empty,
             ArtifactImage = r.ArtifactImage is { Length: > 0 }
                 ? ByteString.CopyFrom(r.ArtifactImage) : ByteString.Empty,
+            VoiceMark = r.VoiceMark,
+            Audio = r.Audio is { Length: > 0 } ? ByteString.CopyFrom(r.Audio) : ByteString.Empty,
+            VoiceDurationMs = r.VoiceDurationMs,
             CreatedAt = r.CreatedAt, UpdatedAt = r.UpdatedAt, Deleted = r.Deleted != 0,
         };
     }

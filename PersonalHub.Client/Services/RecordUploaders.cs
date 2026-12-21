@@ -417,17 +417,19 @@ namespace PersonalHub.Client.Services
         }
     }
 
-    /// <summary>问题本回答上传器（R41）：图片本体按条装载（同想法成果图 R39）。</summary>
+    /// <summary>问题本回答上传器（R41/R48）：图片/语音本体按条装载（同想法成果图 R39）。</summary>
     public sealed class AnswerUploader : IRecordUploader<LocalAnswer>
     {
         private static readonly TimeSpan UploadTimeout = TimeSpan.FromSeconds(10);
         private readonly ServerConnection _conn;
         private readonly AnswerImageStore _images;
+        private readonly AnswerVoiceStore _voices;
 
-        public AnswerUploader(ServerConnection conn, AnswerImageStore images)
+        public AnswerUploader(ServerConnection conn, AnswerImageStore images, AnswerVoiceStore voices)
         {
             _conn = conn;
             _images = images;
+            _voices = voices;
         }
 
         public string DisplayName => "问题本回答";
@@ -438,9 +440,17 @@ namespace PersonalHub.Client.Services
             await _conn.EnsureAsync().ConfigureAwait(false);
             foreach (var a in items)
             {
-                if (a.ArtifactKind != 1) continue;
-                var img = await _images.GetAsync(a.Id).ConfigureAwait(false);
-                a.ArtifactImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+                if (a.ArtifactKind == 1)
+                {
+                    var img = await _images.GetAsync(a.Id).ConfigureAwait(false);
+                    a.ArtifactImageBytes = img?.Jpeg ?? Array.Empty<byte>();
+                }
+                else if (a.ArtifactKind == 2)
+                {
+                    var voice = await _voices.GetAsync(a.Id).ConfigureAwait(false);
+                    a.ArtifactAudioBytes = voice?.Audio ?? Array.Empty<byte>();
+                    if (voice is not null) a.VoiceDurationMs = voice.DurationMs;
+                }
             }
             var request = new UploadAnswersRequest();
             request.Answers.AddRange(items.Select(x => x.ToProto()));

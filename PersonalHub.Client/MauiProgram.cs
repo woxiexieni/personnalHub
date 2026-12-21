@@ -101,6 +101,7 @@ namespace PersonalHub.Client
             builder.Services.AddSingleton(new LocalRecordStore<LocalQuestion>(dbPath));
             builder.Services.AddSingleton(new LocalRecordStore<LocalAnswer>(dbPath));
             builder.Services.AddSingleton(new AnswerImageStore(dbPath));
+            builder.Services.AddSingleton(new AnswerVoiceStore(dbPath)); // R48：回答语音本体
             builder.Services.AddSingleton<QuestionService>();
 
             // R43：复盘本（四段结构化 + 对话）。三张表 + 聊天图片 + 服务，全走同步。

@@ -19,15 +19,18 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalQuestion> _questions;
         private readonly LocalRecordStore<LocalAnswer> _answers;
         private readonly AnswerImageStore _images;
+        private readonly AnswerVoiceStore _voices;
 
         public QuestionService(
             LocalRecordStore<LocalQuestion> questions,
             LocalRecordStore<LocalAnswer> answers,
-            AnswerImageStore images)
+            AnswerImageStore images,
+            AnswerVoiceStore voices)
         {
             _questions = questions;
             _answers = answers;
             _images = images;
+            _voices = voices;
         }
 
         // ---- 问题 ----
@@ -114,10 +117,11 @@ namespace PersonalHub.Client.Services
                 .ToList();
         }
 
-        /// <summary>新增回答；图片本体（有就传）写进 answer_images 附属表。</summary>
+        /// <summary>新增回答；图片本体写 answer_images，语音本体写 answer_voices（都不是一种就忽略）。</summary>
         public async Task<LocalAnswer> AddAnswerAsync(
             string questionId, string text, int artifactKind, string artifactText,
-            byte[] imageBytes, int width, int height, CancellationToken ct = default)
+            byte[] imageBytes, int width, int height,
+            byte[] audioBytes = null!, long voiceDurationMs = 0, CancellationToken ct = default)
         {
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             var a = new LocalAnswer
@@ -127,6 +131,7 @@ namespace PersonalHub.Client.Services
                 Text = (text ?? string.Empty).Trim(),
                 ArtifactKind = artifactKind,
                 ArtifactText = (artifactText ?? string.Empty).Trim(),
+                VoiceDurationMs = artifactKind == 2 ? voiceDurationMs : 0,
                 CreatedAt = now,
                 UpdatedAt = now,
             };
@@ -142,6 +147,16 @@ namespace PersonalHub.Client.Services
                     UpdatedAt = now,
                 }).ConfigureAwait(false);
             }
+            if (artifactKind == 2 && audioBytes is { Length: > 0 })
+            {
+                await _voices.SaveAsync(new AnswerVoice
+                {
+                    AnswerId = a.Id,
+                    Audio = audioBytes,
+                    DurationMs = voiceDurationMs,
+                    UpdatedAt = now,
+                }).ConfigureAwait(false);
+            }
             return a;
         }
 
@@ -152,8 +167,12 @@ namespace PersonalHub.Client.Services
             a.Deleted = true;
             a.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             await _answers.UpdateAsync(a).ConfigureAwait(false);
+            await _images.DeleteAsync(a.Id).ConfigureAwait(false);
+            await _voices.DeleteAsync(a.Id).ConfigureAwait(false);
         }
 
         public Task<AnswerImage?> ImageAsync(string answerId) => _images.GetAsync(answerId);
+
+        public Task<AnswerVoice?> VoiceAsync(string answerId) => _voices.GetAsync(answerId);
     }
 }

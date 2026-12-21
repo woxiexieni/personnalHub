@@ -14,6 +14,7 @@ namespace PersonalHub.Client
     public partial class QuestionDetailPage : ContentPage
     {
         private readonly QuestionService _service;
+        private readonly VoiceService _voice;
 
         private string _questionId = string.Empty;
         public string QuestionId
@@ -35,10 +36,11 @@ namespace PersonalHub.Client
         private static readonly Color Blue = Color.FromArgb("#185FA5");
         private static readonly Color CardBorder = Color.FromArgb("#E3E0D8");
 
-        public QuestionDetailPage(QuestionService service)
+        public QuestionDetailPage(QuestionService service, VoiceService voice)
         {
             InitializeComponent();
             _service = service;
+            _voice = voice;
 
             ToolbarItems.Add(new ToolbarItem
             {
@@ -115,10 +117,18 @@ namespace PersonalHub.Client
             }
             else if (a.ArtifactKind == 2)
             {
-                stack.Children.Add(new Label
+                string note = string.IsNullOrWhiteSpace(a.ArtifactText) ? "" : " · " + a.ArtifactText;
+                var badge = new Label
                 {
-                    Text = "🎤 语音（未实现）", FontSize = 12, TextColor = Muted,
+                    Text = $"▶ 语音 {FormatDuration(a.VoiceDurationMs)}{note}",
+                    FontSize = 12, TextColor = Blue, Padding = new Thickness(0, 2),
+                };
+                string id = a.Id;
+                badge.GestureRecognizers.Add(new TapGestureRecognizer
+                {
+                    Command = new Command(async () => await PlayVoiceAsync(id)),
                 });
+                stack.Children.Add(badge);
             }
 
             var card = new Border
@@ -156,6 +166,23 @@ namespace PersonalHub.Client
             await ArtifactViewPage.ShowAsync(img.Jpeg, note);
         }
 
+        private async Task PlayVoiceAsync(string answerId)
+        {
+            var v = await _service.VoiceAsync(answerId);
+            if (v is null || v.Audio.Length == 0)
+            {
+                await DisplayAlert("语音没在本地", "这台设备还没有这段声音，联网恢复一次就能听到。", "好");
+                return;
+            }
+            await _voice.PlayAsync(v.Audio);
+        }
+
+        private static string FormatDuration(long ms)
+        {
+            int sec = (int)Math.Round(ms / 1000d);
+            return $"{sec / 60}:{sec % 60:00}";
+        }
+
         private void OnToggleSort(object? sender, EventArgs e)
         {
             _ascending = !_ascending;
@@ -166,11 +193,13 @@ namespace PersonalHub.Client
         private async Task OnAddAnswerAsync()
         {
             if (string.IsNullOrEmpty(_questionId)) return;
-            var draft = await AnswerComposeSheet.ShowAsync();
+            var draft = await AnswerComposeSheet.ShowAsync(_voice);
             if (draft is null) return;
             await _service.AddAnswerAsync(
-                _questionId, draft.Text, draft.Kind, string.Empty,
-                draft.ImageBytes, draft.Width, draft.Height);
+                _questionId, draft.Text, draft.Kind,
+                draft.Kind == 2 ? draft.Text : string.Empty,
+                draft.ImageBytes, draft.Width, draft.Height,
+                draft.AudioBytes, draft.VoiceDurationMs);
             await LoadAsync();
         }
     }

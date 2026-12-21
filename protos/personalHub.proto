@@ -762,13 +762,17 @@ message QuestionList { repeated Question questions = 1; }
 message Answer {
     optional string id = 1;
     optional string question_id = 2;   // 软引用母问题
-    optional string text = 3;          // 回答正文（必填）
-    optional int32 artifact_kind = 4 [default = 0]; // 0 文字 / 1 图片 / 2 语音占位
+    optional string text = 3;          // 回答正文（语音时放转写文字，可空）
+    optional int32 artifact_kind = 4 [default = 0]; // 0 文字 / 1 图片 / 2 语音
     optional string artifact_text = 5; // 图片说明 / 语音转写
     optional bytes artifact_image = 6; // 压缩 JPEG 本体，二进制传
     optional int64 created_at = 7;
     optional int64 updated_at = 8;
     optional bool deleted = 9 [default = false];
+    // R48：回答语音。别叫 has_voice（proto2 bytes 字段生成 HasVoice 会撞名）。
+    optional int32 voice_mark = 10 [default = 0];
+    optional bytes audio = 11;
+    optional int64 voice_duration_ms = 12 [default = 0];
 }
 message UploadAnswersRequest { repeated Answer answers = 1; }
 message UploadAnswersResponse {
