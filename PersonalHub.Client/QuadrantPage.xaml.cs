@@ -98,6 +98,16 @@ namespace PersonalHub.Client
 
         private string? _expandedId;
 
+        /// <summary>
+        /// 正在拖的想法 id。DragStarting 记下、Drop 时取用：
+        /// Properties 在个别平台/版本上会丢，这里留一条"页面内存"兜底，拖拽不依赖数据包序列化。
+        /// </summary>
+        private string? _draggingId;
+#if ANDROID
+        /// <summary>原生拖放监听器留强引用，避免被 GC 后落点回调丢失。</summary>
+        private readonly List<Java.Lang.Object> _androidDropListeners = new();
+#endif
+
         /// <summary>哪条折叠带是展开的。同一时间只开一条，收起时四象限回来。</summary>
         private Band _openBand = Band.None;
 
@@ -411,15 +421,39 @@ namespace PersonalHub.Client
             tap.Tapped += (_, _) => ToggleExpand(idea.Id);
             card.GestureRecognizers.Add(tap);
 
-            // 拖拽源。Android 上 DragGestureRecognizer 天然由长按触发，
-            // 所以「长按拖动 = 换格」是系统行为，不需要额外判断长按时长。
+#if ANDROID
+            // 长按整张卡片 = 拖拽，点一下 = 展开（用户 2026-12-21 要求长按和点击分清楚）。
+            // 不用 MAUI 的 DragGestureRecognizer：卡片上有 Tap、子级还有勾选 Button / 去成果 Tap，
+            // Android 上 MAUI 把这几个手势塞进同一个 GestureDetector，长按经常被吃掉。
+            // 这里用 Android 原生 LongClick 起拖 + 原生 OnDragListener 接落点（见 AttachDrop）：
+            // 按住不动触发系统 LongClick → StartDragAndDrop；随后系统给原视图发 ACTION_CANCEL，
+            // 这次按下不会再补一个"点击展开"。
+            bool hooked = false;
+            card.HandlerChanged += (_, _) =>
+            {
+                if (hooked) return;
+                if (card.Handler?.PlatformView is not Android.Views.View pv) return;
+                hooked = true;
+                pv.LongClickable = true;
+                pv.LongClick += (_, e) =>
+                {
+                    e.Handled = true;
+                    StartAndroidDrag(pv, idea.Id);
+                };
+            };
+#else
+            // 其它平台（Windows 鼠标）：仍用 MAUI 原生拖放，长按/拖动由系统区分
             var drag = new DragGestureRecognizer();
             drag.DragStarting += (_, e) =>
             {
+                _draggingId = idea.Id;
+                try { e.Data.Text = idea.Id; }
+                catch { /* 个别平台不支持 Text，还有 _draggingId 兜底 */ }
                 try { e.Data.Properties["ideaId"] = idea.Id; }
-                catch { /* 个别平台不支持 Properties，拖不起来就拖不起来，不影响点 */ }
+                catch { /* 个别平台不支持 Properties */ }
             };
             card.GestureRecognizers.Add(drag);
+#endif
 
             return card;
         }
@@ -548,6 +582,17 @@ namespace PersonalHub.Client
 
         private void AttachDrop(View cell, bool urgent, bool important)
         {
+#if ANDROID
+            // Android：原生拖放（与卡片上的原生 LongClick 发起端配套）。
+            // 不用 DropGestureRecognizer —— 它会和原生 SetOnDragListener 互相覆盖。
+            cell.HandlerChanged += (_, _) =>
+            {
+                if (cell.Handler?.PlatformView is not Android.Views.View pv) return;
+                var listener = new QuadrantDropListener(this, cell, urgent, important);
+                _androidDropListeners.Add(listener);
+                pv.SetOnDragListener(listener);
+            };
+#else
             var drop = new DropGestureRecognizer { AllowDrop = true };
 
             drop.DragOver += (_, e) =>
@@ -569,13 +614,20 @@ namespace PersonalHub.Client
             };
 
             cell.GestureRecognizers.Add(drop);
+#endif
         }
 
         private async Task OnDroppedAsync(DropEventArgs e, bool urgent, bool important)
         {
             string? id = ReadDraggedId(e);
+            _draggingId = null;
             if (string.IsNullOrEmpty(id)) return;
+            await ApplyDropAsync(id, urgent, important);
+        }
 
+        /// <summary>拖放落地后的真值修改：写 Urgent/Important、重载、提示、同步。</summary>
+        private async Task ApplyDropAsync(string id, bool urgent, bool important)
+        {
             var idea = _active.FirstOrDefault(x => x.Id == id);
             if (idea is null) return;
 
@@ -604,20 +656,96 @@ namespace PersonalHub.Client
             _ = _ideaSync.SyncAsync();
         }
 
+#if ANDROID
+        /// <summary>Android 原生起拖：把 idea id 放进 ClipData，卡片自身做拖影。</summary>
+        private void StartAndroidDrag(Android.Views.View source, string ideaId)
+        {
+            _draggingId = ideaId;
+            try
+            {
+                var clip = Android.Content.ClipData.NewPlainText("ideaId", ideaId);
+                var shadow = new Android.Views.View.DragShadowBuilder(source);
+                if (OperatingSystem.IsAndroidVersionAtLeast(24))
+                    source.StartDragAndDrop(clip, shadow, (Java.Lang.Object?)null, 0);
+                else
+                    source.StartDrag(clip, shadow, (Java.Lang.Object?)null, 0);
+            }
+            catch
+            {
+                // 起拖失败不影响点击/勾选
+            }
+        }
+
+        /// <summary>四格的原生落点监听：进入变淡、离开恢复、松手落格。</summary>
+        private sealed class QuadrantDropListener : Java.Lang.Object, Android.Views.View.IOnDragListener
+        {
+            private readonly QuadrantPage _page;
+            private readonly View _cell;
+            private readonly bool _urgent;
+            private readonly bool _important;
+
+            public QuadrantDropListener(QuadrantPage page, View cell, bool urgent, bool important)
+            {
+                _page = page;
+                _cell = cell;
+                _urgent = urgent;
+                _important = important;
+            }
+
+            public bool OnDrag(Android.Views.View? v, Android.Views.DragEvent? e)
+            {
+                if (e is null) return true;
+                try
+                {
+                    switch (e.Action)
+                    {
+                        case Android.Views.DragAction.Entered:
+                        case Android.Views.DragAction.Location:
+                            if (_cell is Grid genter) genter.Opacity = 0.72;
+                            break;
+                        case Android.Views.DragAction.Exited:
+                        case Android.Views.DragAction.Ended:
+                            if (_cell is Grid gexit) gexit.Opacity = 1;
+                            break;
+                        case Android.Views.DragAction.Drop:
+                            if (_cell is Grid gdrop) gdrop.Opacity = 1;
+                            string? id = null;
+                            try { id = e.ClipData?.GetItemAt(0)?.Text; } catch { }
+                            if (string.IsNullOrEmpty(id)) id = _page._draggingId;
+                            _page._draggingId = null;
+                            if (!string.IsNullOrEmpty(id))
+                            {
+                                string realId = id!;
+                                _page.Dispatcher.Dispatch(async () =>
+                                    await _page.ApplyDropAsync(realId, _urgent, _important));
+                            }
+                            break;
+                    }
+                }
+                catch
+                {
+                    // 拖放回调里绝不抛，免得把系统的 drag 流程弄挂
+                }
+                return true;
+            }
+        }
+#endif
+
         /// <summary>
         /// 从拖放数据里取想法 id。
         ///
-        /// 各平台给的容器不一样（Android 走 Properties，iOS 走 NSItemProvider），
-        /// 这里只认 Properties —— 目标是 Android，其它平台取不到就静默不动，
-        /// 不影响点击和勾选。
+        /// 优先用页面内存里记下的 _draggingId（最稳，不受平台数据包影响），
+        /// 其次 Properties。都取不到就静默不动，不影响点击和勾选。
         /// </summary>
-        private static string? ReadDraggedId(DropEventArgs e)
+        private string? ReadDraggedId(DropEventArgs e)
         {
+            if (!string.IsNullOrEmpty(_draggingId)) return _draggingId;
+
             try
             {
                 if (e.Data?.Properties is not null &&
                     e.Data.Properties.TryGetValue("ideaId", out object? v) &&
-                    v is string s)
+                    v is string s && s.Length > 0)
                 {
                     return s;
                 }
@@ -629,7 +757,6 @@ namespace PersonalHub.Client
 
             return null;
         }
-
         private static string QuadrantName(bool urgent, bool important) =>
             (urgent, important) switch
             {
