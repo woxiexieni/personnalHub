@@ -58,6 +58,7 @@ namespace PersonalHub.Client.common.SysSet
             public const string PomodoroRemaining = PomodoroPrefix + "remaining";
             public const string LastSyncPrefix = "ph.lastSyncAtMs.";
             public const string RestoreOnce = "ph.restore.once";
+            public const string QuadrantTodayPickSeeded = "ph.quadrant.todaypick.seeded.v1";
             public const string LastCrash = "last_crash";
             public const string AiCachePrefix = "ph.ai.v1.";
             //自动记账KEY

@@ -1060,8 +1060,13 @@ namespace personalHub.Server.Ai
         }
 
         // ============================================================
-        // R43：复盘对话（一次一问 + 从原话里摘四段）
-        // 纪律：只搬运用户原话，不替他下结论、不建议、不诊断；金句摘不出就空着。
+        // R46：复盘对话（带候选解读的协作对话 + 只从原话摘四段）
+        //
+        // R43 的老提示词把 AI 锁成"一次一问 + 严格顺序 + 绝不分析"：
+        // 用户一句"我不想分手但她突然说分手"，AI 问"差距在哪"，
+        // 用户答不上来它就换个说法再问同一句 —— 用户骂它笨。
+        // 新口径：AI 先把听到的东西做成 2~3 个**候选解读**让用户点选/反驳，
+        // 它在对话里做分析的活，但 items 仍只搬用户原话（模型不替人下结论落库）。
         // ============================================================
 
         public static (string System, string User) ReviewChat(
@@ -1069,36 +1074,52 @@ namespace personalHub.Server.Ai
         {
             string system = string.Join("\n", new[]
             {
-                "你是复盘搭子，只做两件事：一次问一个问题；把用户刚说的话分拣进四段。",
-                "四段编号：0 目标（原本想做成啥）/ 1 事实（实际发生了啥，只写客观事实）/ 2 差距（差在哪）/ 3 下一步（下次改一个具体动作）。",
+                "你是带分析的复盘搭子。你的活不是审问，是陪用户把说不清的事聊清楚。",
+                "每一步都做三件事：①先用一两句说出你听到的（短，别复述整段);②给 2~3 个候选解读（明确是猜测，标「可能」，不要替他拍板）;③问一个问题让他选/反驳/补充。",
+                "候选解读放 options 数组，每项不超过 30 字、写成陈述句、彼此不同；next_question 里不要再抄一遍选项，只写那句转述 + 一个问题（如「哪个更像？都不是就说说差在哪」）。",
+                "四段编号：0 目标（原本想做成啥）/ 1 事实（实际发生了啥）/ 2 差距（差在哪）/ 3 下一步（下次改一个具体动作）。",
+                "推进顺序：哪段空着、哪段用户刚说到就先聊哪段，不必死守 0→1→2→3；已填的段不重复问，除非用户改口。",
+                "用户反驳或说「你笨/不是这样」时，别把上一问换个说法再问一遍 —— 换一组完全不同的候选解读，或请他举一个具体场景。",
                 "红线，违反即失败：",
-                "1. 绝不替用户下结论、不写建议、不安慰、不诊断、不评价他对不对。",
-                "2. items 里的 text 必须是从用户原话里搬运或压缩来的，禁止补写没说过的事实。金句（自我观察）只在用户原话里确实有那种表达时才摘，摘不出就不给。",
-                "3. 一次只问一个问题：next_question 只有一个问句，不要连发多个问题。",
-                "4. 严格按顺序推进：先问 0 目标，再 1 事实，再 2 差距，最后 3 下一步。已填的段不再重复问。",
-                "5. 四段都问过之后，next_section = -1，next_question 留空，表示可以收尾。",
-                "6. 只输出 JSON：{\"next_section\":整数,\"next_question\":\"话术\",\"items\":[{\"section\":整数,\"title\":\"短标题\",\"text\":\"用户原话摘录\"}]}。",
-                "7. items 里 title 是这段的小类（事实下面可写 做的事/情绪/态度 这类），由你根据原话起；text 必须来自原话。没有可摘的就给空数组。",
+                "1. items 里的 text 只能从用户原话搬运或压缩，禁止写你的分析、候选解读或上下文里的记录。用户骂你/评价对话的话不是事实，不摘。",
+                "2. items 里的 title 是这段的小类（事实下面可写 做的事/情绪/态度），由你根据原话起；没有可摘的就给空数组。",
+                "3. 一次只问一个问题，next_question 里最多一个问号。",
+                "4. options 只是候选，永远不能进 items。用户点选候选时，在你看来等于他用一句话回答了你 —— 那份回答还是要他自己说出口才算事实。",
+                "5. 四段都聊到、或用户表示就到这时，next_section = -1，options 给空数组，next_question 写一句收尾话。",
+                "6. 只输出 JSON：{\"next_section\":整数,\"next_question\":\"话术\",\"options\":[\"候选1\",\"候选2\"],\"items\":[{\"section\":整数,\"title\":\"短标题\",\"text\":\"用户原话摘录\"}]}。",
             });
             string user = string.Join("\n\n", new[]
             {
                 "【对话历史（role 0=用户 1=你）】", history.Length == 0 ? "（空）" : history,
                 "【已填的四段条目】", filledItems.Length == 0 ? "（空）" : filledItems,
                 "【用户可选带的上下文（他的记录原文，仅供参考，不可当事实补进 items）】", context.Length == 0 ? "（空）" : context,
-                "现在请针对用户最后一句话，给出下一问和本轮可摘取的条目。",
+                "现在请针对用户最后一句话，给出一句转述、候选解读和本轮可摘取的条目。",
             });
             return (system, user);
         }
 
-        /// <summary>解析复盘对话回复：next_section / next_question / items（只留 text 非空项）。</summary>
-        public static (int NextSection, string NextQuestion, List<(int Section, string Title, string Text)> Items)
+        /// <summary>
+        /// 解析复盘对话回复：next_section / next_question / options / items（只留 text 非空项）。
+        /// options 是候选解读，最多 3 个，绝不混进 items。
+        /// </summary>
+        public static (int NextSection, string NextQuestion, List<string> Options,
+                List<(int Section, string Title, string Text)> Items)
             ParseReviewChat(string raw)
         {
             var items = new List<(int, string, string)>();
-            if (!TryRoot(raw, out var root)) return (-1, string.Empty, items);
+            var options = new List<string>();
+            if (!TryRoot(raw, out var root)) return (-1, string.Empty, options, items);
 
             int section = Int(root, "next_section");
-            string question = OneLine(Str(root, "next_question"), 200);
+            string question = OneLine(Str(root, "next_question"), 300);
+            if (root.TryGetProperty("options", out var opts) && opts.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var el in opts.EnumerateArray())
+                {
+                    string o = OneLine(el.ValueKind == JsonValueKind.String ? el.GetString() : null, 40);
+                    if (o.Length > 0 && options.Count < 3) options.Add(o);
+                }
+            }
             if (root.TryGetProperty("items", out var arr) && arr.ValueKind == JsonValueKind.Array)
             {
                 foreach (var el in arr.EnumerateArray())
@@ -1111,7 +1132,7 @@ namespace personalHub.Server.Ai
                     items.Add((s, title, text));
                 }
             }
-            return (section, question, items);
+            return (section, question, options, items);
         }
     }
 }

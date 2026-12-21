@@ -647,6 +647,11 @@ message Idea {
     optional int32 artifact_kind = 19 [default = 0];
     optional string artifact_text = 20;
     optional bytes artifact_image = 21;
+
+    // ---- R45：「今天做」标记（yyyy-MM-dd，空 = 没标）----
+    // 拖进Ⅰ象限时写入、拖出清除；只让这条今天进一次日历待办，
+    // 不是截止日、不算逾期，明天自然消失。和 urgent/important 一起同步。
+    optional string today_pick = 22;
 }
 
 message UploadIdeasRequest { repeated Idea ideas = 1; }
@@ -881,8 +886,9 @@ message ChatReviewReply {
     optional bool ok = 1;
     optional string error_msg = 2;
     optional int32 next_section = 3;          // 下一问对应哪段；-1 = 聊完了
-    optional string next_question = 4;        // 下一问的话术
+    optional string next_question = 4;        // 下一问的话术（含一句简短分析 + 一个问题）
     repeated AiItemDraft items = 5;           // 本轮从用户原话里摘出的条目
+    repeated string options = 6;              // R46：2~3 个候选解读，点选即回答，不当事实入库
 }
 
 // =====================

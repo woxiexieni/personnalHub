@@ -151,6 +151,9 @@ namespace personalHub.Server.Data
             EnsureColumn("ideas",   "urgent",     "INTEGER NOT NULL DEFAULT 0", "0");
             EnsureColumn("ideas",   "important",  "INTEGER NOT NULL DEFAULT 0", "0");
 
+            // R45：「今天做」标记。老行补空串（不是日期）。
+            EnsureColumn("ideas",   "today_pick", "TEXT NOT NULL DEFAULT ''", "''");
+
             // R16：目标来源 / 当前小项；时间块挂到具体小项。
             EnsureColumn("goals",   "source_idea_id",  "TEXT NOT NULL DEFAULT ''", "''");
             EnsureColumn("goals",   "current_step_id", "TEXT NOT NULL DEFAULT ''", "''");

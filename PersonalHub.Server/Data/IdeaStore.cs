@@ -302,6 +302,9 @@ namespace personalHub.Server.Data
             PlanKind = p.Kind == 3 ? p.PlanKind : 0,
             Urgent = p.Urgent ? 1 : 0,
             Important = p.Important ? 1 : 0,
+            TodayPick = p.Kind == 3 && p.PlanKind == 0 && !string.IsNullOrEmpty(p.TodayPick)
+                ? p.TodayPick
+                : null,
         };
 
         private static Idea ToProto(IdeaRow r) => new()
@@ -327,6 +330,7 @@ namespace personalHub.Server.Data
             PlanKind = r.Kind == 3 ? r.PlanKind : 0,
             Urgent = r.Urgent != 0,
             Important = r.Important != 0,
+            TodayPick = r.Kind == 3 && r.PlanKind == 0 ? r.TodayPick ?? string.Empty : string.Empty,
         };
 
         /// <summary>GROUP BY 的返回行。</summary>

@@ -47,6 +47,10 @@ namespace personalHub.Server.Services
                 // 冲突也算"拒收但不要重试"：客户端会把它标记为已同步，随后镜像拉服务端版本。
                 failed.Add(string.IsNullOrEmpty(b.Id) ? "(无 id)" : b.Id);
                 firstError ??= result.Error;
+                _logger.LogWarning(
+                    "UploadBlocks 拒收 {Id}：{Reason}（开始 {At}，片 {Piece}，时长 {Min} 分）",
+                    string.IsNullOrEmpty(b.Id) ? "(无 id)" : b.Id,
+                    result.Error ?? "未知原因", b.OccurredAt, b.PieceCode, b.DurationMin);
             }
 
             var resp = new UploadBlocksResponse { AcceptedCount = accepted };

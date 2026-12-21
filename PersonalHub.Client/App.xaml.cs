@@ -7,12 +7,14 @@ namespace PersonalHub.Client
     public partial class App : Application
     {
         private readonly StartupRestoreService _startupRestore;
+        private readonly TodoService _todos;
 
-        public App(StartupRestoreService startupRestore, SysConfigParam sysConfig)
+        public App(StartupRestoreService startupRestore, SysConfigParam sysConfig, TodoService todos)
         {
             InitializeComponent();
 
             _startupRestore = startupRestore;
+            _todos = todos;
 
             // 启动时把配置里的语言灌进运行时单例：config 是磁盘真值，
             // languageExtention 只管渲染，两处在这里对齐一次。
@@ -27,9 +29,20 @@ namespace PersonalHub.Client
 
             // 本机一条数据都没有（新装 / 重装 / 换机）时，自己从服务端补一次。
             // 不阻塞启动、失败静默、整台设备只跑一次 —— 详见 StartupRestoreService。
-            _ = _startupRestore.TryAsync();
+            // R45：补完（或确认本机有数据）后，再一次性把当前Ⅰ项打上「今天做」，
+            // 顺序不能反 —— 空库先打标会导致恢复回来的Ⅰ项永远漏掉。
+            _ = BootstrapAsync();
 
             _ = ShowLastCrashAsync();
+        }
+
+        private async Task BootstrapAsync()
+        {
+            try { await _startupRestore.TryAsync(); }
+            catch { /* 恢复失败静默，本地数据照常可用 */ }
+
+            try { await _todos.MigrateQuadrantTodayPickOnceAsync(); }
+            catch { /* 一次性迁移失败下次再来，不挡启动 */ }
         }
 
         /// <summary>

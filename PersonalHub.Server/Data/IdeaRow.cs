@@ -111,5 +111,9 @@ namespace personalHub.Server.Data
         /// <summary>重要：没它也行，但有它别的事会更顺。</summary>
         [Column("important")]
         public int Important { get; set; }
+
+        /// <summary>R45：拖进Ⅰ写下的「今天做」日期（yyyy-MM-dd），空 = 没标。</summary>
+        [Column("today_pick")]
+        public string? TodayPick { get; set; }
     }
 }

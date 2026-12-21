@@ -70,6 +70,9 @@ namespace PersonalHub.Client.Data
             ("ideas",         "Important", "INTEGER NOT NULL DEFAULT 1"),
             ("ideas",         "TouchedAt", "INTEGER NOT NULL DEFAULT 0"),
 
+            // R45：拖进Ⅰ = 「今天做」。老行补空串（TEXT 列回填 0 会变成字符串 "0"，被当成有效日期）。
+            ("ideas",         "TodayPick", "TEXT NOT NULL DEFAULT ''"),
+
             // R16：目标来源 / 当前小项，时间块关联小项。老目标保留空来源。
             ("goals",         "SourceIdeaId", "TEXT NOT NULL DEFAULT ''"),
             ("goals",         "CurrentStepId", "TEXT NOT NULL DEFAULT ''"),

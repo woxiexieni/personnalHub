@@ -1,6 +1,7 @@
 using System.Diagnostics;
 using System.Text;
 using System.Text.Json;
+using Microsoft.Extensions.Logging;
 
 namespace personalHub.Server.Ai
 {
@@ -18,6 +19,8 @@ namespace personalHub.Server.Ai
     /// </summary>
     public sealed class DeepSeekClient
     {
+        private readonly ILogger<DeepSeekClient> _logger;
+
         // HttpClient 要复用（每次 new 会耗尽 socket）。超时用 CTS 单独控制，
         // 因为配置文件里的 timeoutSeconds 是热加载的，不能钉在建客户端那一刻。
         private static readonly HttpClient Http = new(new SocketsHttpHandler
@@ -28,6 +31,11 @@ namespace personalHub.Server.Ai
         {
             Timeout = Timeout.InfiniteTimeSpan,
         };
+
+        public DeepSeekClient(ILogger<DeepSeekClient> logger)
+        {
+            _logger = logger;
+        }
 
         /// <summary>要模型输出 JSON 时，把 user 里也塞一句"只输出 JSON"（DeepSeek 的 json 模式要求提到 json）。</summary>
         public async Task<LlmReply> ChatJsonAsync(
@@ -54,7 +62,7 @@ namespace personalHub.Server.Ai
             return first with { ElapsedMs = sw.ElapsedMilliseconds };
         }
 
-        private static async Task<LlmReply> SendAsync(
+        private async Task<LlmReply> SendAsync(
             AiConfig.Snapshot cfg, string system, string user, bool jsonMode, CancellationToken outer)
         {
             using var cts = CancellationTokenSource.CreateLinkedTokenSource(outer);
@@ -82,18 +90,26 @@ namespace personalHub.Server.Ai
                     stream = false,
                 };
 
+            // 请求体只含 model/messages/temperature 这些，不含 apiKey（key 在 header，永不落日志）。
+            string requestJson = JsonSerializer.Serialize(payload);
+            _logger.LogInformation(
+                "[AI→] {Model}（jsonMode={JsonMode}）请求 JSON：{Json}",
+                cfg.Model, jsonMode, Clip(requestJson));
+
             try
             {
                 using var req = new HttpRequestMessage(HttpMethod.Post, cfg.Endpoint)
                 {
-                    Content = new StringContent(
-                        JsonSerializer.Serialize(payload), Encoding.UTF8, "application/json"),
+                    Content = new StringContent(requestJson, Encoding.UTF8, "application/json"),
                 };
                 req.Headers.TryAddWithoutValidation("Authorization", "Bearer " + cfg.ApiKey);
                 req.Headers.TryAddWithoutValidation("Accept", "application/json");
 
                 using var resp = await Http.SendAsync(req, cts.Token).ConfigureAwait(false);
                 string body = await resp.Content.ReadAsStringAsync(cts.Token).ConfigureAwait(false);
+                _logger.LogInformation(
+                    "[AI←] HTTP {Status} 响应 JSON：{Json}",
+                    (int)resp.StatusCode, Clip(body));
 
                 if (!resp.IsSuccessStatusCode)
                 {
@@ -163,6 +179,13 @@ namespace personalHub.Server.Ai
             {
                 return false;
             }
+        }
+
+        /// <summary>日志里的 JSON 截到 8000 字：够看清结构，又不让一条思维链把日志文件撑爆。</summary>
+        private static string Clip(string json)
+        {
+            json ??= string.Empty;
+            return json.Length <= 8000 ? json : json[..8000] + $"…（截断，共 {json.Length} 字）";
         }
 
         private static string Trim(string s, int max)

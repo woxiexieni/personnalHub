@@ -664,6 +664,7 @@ namespace PersonalHub.Client
             var metaRow = new Grid { ColumnDefinitions = new ColumnDefinitionCollection { new ColumnDefinition(GridLength.Star), new ColumnDefinition(GridLength.Auto) }, ColumnSpacing = 8 };
 
             var metaParts = new List<string>();
+            if (card.IsTodayPick) metaParts.Add("⚡ 今天做");
             if (!string.IsNullOrEmpty(card.DayTime)) metaParts.Add("🕑 " + card.DayTime);
             if (card.IsGoalStep) metaParts.Add("目标小项");
             if (card.HasShrunk) metaParts.Add("↘ 已缩小");

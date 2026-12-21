@@ -1,12 +1,14 @@
 using Microsoft.Maui.Controls.Shapes;
+using Microsoft.Maui.Layouts;   // FlexWrap / FlexJustify（MAUI 的枚举不放在 Controls 里）
 using PersonalHub.Client.Data;
 using PersonalHub.Client.Services;
 
 namespace PersonalHub.Client
 {
     /// <summary>
-    /// 和 AI 复盘对话（R43）：创建复盘小项的前置步骤。
-    /// 一次一问——AI 按目标→事实→差距→下一步顺序问，你说一句它分拣一段；
+    /// 和 AI 复盘对话（R46）：创建复盘小项的前置步骤。
+    /// AI 先说它听到的，再给 2~3 个候选解读让你点选/反驳 —— 你不用在几轮里自己把话讲清；
+    /// 点选只是"回答方式"，送出去的是你认下的那句话，四段仍只搬你自己的原话。
     /// 聊完（AI 返回 next_section=-1）点"完成"，生成复盘小项回列表，四段和对话都存档。
     /// 语音按钮留接口（点了提示未实现）；图片能发能存能显示，AI 不读内容。
     /// </summary>
@@ -76,7 +78,7 @@ namespace PersonalHub.Client
         {
             await Task.Delay(80);
             if (_turns.Count > 0) return;
-            AppendAi("咱们一步步来。先说第一个：这件事，你原本想做成啥？");
+            AppendAi("想到啥说啥，不用整理完整。先说说这件事到底怎么回事？");
         }
 
         private void AddBubble(string who, string text, bool isMe, byte[]? image = null)
@@ -113,10 +115,60 @@ namespace PersonalHub.Client
             await ChatScroll.ScrollToAsync(0, ChatScroll.Content.Height, false);
         }
 
-        private void AppendAi(string text)
+        private void AppendAi(string text, IReadOnlyList<string>? options = null)
         {
             AddBubble("AI", text, isMe: false);
+
+            // R46：候选解读做成可点的胶囊。点一下 = 把这句话当成"我认的说法"发出去，
+            // 不是把 AI 的分析直接存进四段 —— 服务端仍只从用户这一句里摘。
+            if (options is { Count: > 0 })
+            {
+                var chips = new FlexLayout
+                {
+                    Wrap = FlexWrap.Wrap, JustifyContent = FlexJustify.Start,
+                    Margin = new Thickness(0, 2, 0, 2),
+                };
+                foreach (var option in options.Take(3))
+                {
+                    var captured = option;
+                    var chip = new Button
+                    {
+                        Text = captured, FontSize = 12,
+                        Padding = new Thickness(10, 4),
+                        Margin = new Thickness(0, 3, 6, 0),
+                        BackgroundColor = Color.FromArgb("#F2F6FB"),
+                        TextColor = Blue,
+                    };
+                    chip.Clicked += (_, _) => SendChoice(captured);
+                    chips.Children.Add(chip);
+                }
+                ChatList.Children.Add(chips);
+            }
+
             _turns.Add((1, text, null));
+        }
+
+        private async void SendChoice(string choice)
+        {
+            if (_busy) return;
+            _busy = true;
+            SendBtn.IsEnabled = false;
+
+            // 关键：候选是 AI 说的，但点选后轮到"我"认领它 —— 作为用户这句话进历史，
+            // 四段分拣才会把它当用户原话，而且他能继续补一句"但不是因为…"。
+            string line = "我觉得是：" + choice;
+            AddBubble("我", line, isMe: true);
+            _turns.Add((0, line, null));
+
+            try
+            {
+                await TalkToAiAsync("（我点选了一个候选解读，把它当作我的回答。别把候选本身当成事实——只摘我真正说过的话。）");
+            }
+            finally
+            {
+                _busy = false;
+                SendBtn.IsEnabled = true;
+            }
         }
 
         private async void OnInputCompleted(object? sender, EventArgs e) => await SendAsync();
@@ -168,44 +220,50 @@ namespace PersonalHub.Client
 
             try
             {
-                var history = _turns.Select(t => (t.Role, t.Text)).ToList();
-
-                // 设计稿批注 L29：让 AI 参考我的记录（想法 / 上次复盘结论）。
-                // 纯本地读、随请求带过去、服务端不留——开关关掉就一条不带。
-                IEnumerable<string> ctx = Array.Empty<string>();
-                if (ContextSwitch.IsToggled)
-                {
-                    try { ctx = await _svc.BuildContextAsync(_reviewId, text); }
-                    catch { /* 上下文拿不到不该挡住聊天 */ }
-                }
-
-                var result = await _ai.ChatReviewAsync(history, _items, ctx);
-                if (result.Ok)
-                {
-                    foreach (var it in result.Items)
-                    {
-                        _items.Add((it.Section, it.Title, it.Text));
-                        if (it.Text.Length > 0 && it.Section >= 0 && it.Section <= 3)
-                            StatusLabel.Text = $"已归入「{ReviewService.SectionNames[it.Section]}」";
-                    }
-                    _nextSection = result.NextSection;
-                    if (_nextSection >= 0 && !string.IsNullOrWhiteSpace(result.NextQuestion))
-                        AppendAi(result.NextQuestion);
-                    else
-                        AppendAi("四段都聊到了。点右上角「完成」保存这次复盘。");
-                    StatusLabel.IsVisible = !string.IsNullOrEmpty(StatusLabel.Text);
-                }
-                else
-                {
-                    AppendAi("连接错误，原话先留着，你可以继续说。");
-                    StatusLabel.Text = result.Message;
-                    StatusLabel.IsVisible = true;
-                }
+                await TalkToAiAsync(text);
             }
             finally
             {
                 _busy = false;
                 SendBtn.IsEnabled = true;
+            }
+        }
+
+        /// <summary>共同的 AI 往返：打字发送与点选候选都走这里。</summary>
+        private async Task TalkToAiAsync(string query)
+        {
+            var history = _turns.Select(t => (t.Role, t.Text)).ToList();
+
+            // 设计稿批注 L29：让 AI 参考我的记录（想法 / 上次复盘结论）。
+            // 纯本地读、随请求带过去、服务端不留——开关关掉就一条不带。
+            IEnumerable<string> ctx = Array.Empty<string>();
+            if (ContextSwitch.IsToggled)
+            {
+                try { ctx = await _svc.BuildContextAsync(_reviewId, query); }
+                catch { /* 上下文拿不到不该挡住聊天 */ }
+            }
+
+            var result = await _ai.ChatReviewAsync(history, _items, ctx);
+            if (result.Ok)
+            {
+                foreach (var it in result.Items)
+                {
+                    _items.Add((it.Section, it.Title, it.Text));
+                    if (it.Text.Length > 0 && it.Section >= 0 && it.Section <= 3)
+                        StatusLabel.Text = $"已归入「{ReviewService.SectionNames[it.Section]}」";
+                }
+                _nextSection = result.NextSection;
+                if (_nextSection >= 0 && !string.IsNullOrWhiteSpace(result.NextQuestion))
+                    AppendAi(result.NextQuestion, result.Options);
+                else
+                    AppendAi("四段都聊到了。点右上角「完成」保存这次复盘。");
+                StatusLabel.IsVisible = !string.IsNullOrEmpty(StatusLabel.Text);
+            }
+            else
+            {
+                AppendAi("连接错误，原话先留着，你可以继续说。");
+                StatusLabel.Text = result.Message;
+                StatusLabel.IsVisible = true;
             }
         }
 

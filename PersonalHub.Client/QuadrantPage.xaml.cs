@@ -61,6 +61,9 @@ namespace PersonalHub.Client
         /// <summary>R44：设了截止日的待办 id → 紧急度文案（"还有 3 天"/"已逾期 2 天"），卡片第二行显示。</summary>
         private Dictionary<string, string> _dueLabels = new();
 
+        /// <summary>R46：今天已打卡的重复待办 id。只做展示，不混进 idea.Done（永久落实）。</summary>
+        private HashSet<string> _checkedTodayIds = new();
+
         private sealed class DraftKeyResultControls
         {
             public Entry Statement { get; init; } = null!;
@@ -156,7 +159,9 @@ namespace PersonalHub.Client
 
             // 不再人为等 250ms —— 那个等待直接表现为"点进来/退出顿一下"。
             // LoadAsync 自带 _loading 重入保护，动画期间查询不会叠卡。
-            if (IsLoaded) await LoadAsync();
+            // R46：取消 IsLoaded 判断。单例页从日历切回来时 IsLoaded 可能是 false，
+            // 于是这里直接跳过重读 —— 日历刚勾的落实在四象限里就看不到。
+            await LoadAsync();
         }
 
         // ============================================================
@@ -196,6 +201,9 @@ namespace PersonalHub.Client
                     .Where(x => x.Urgency != DueUrgency.Today)
                     .GroupBy(x => x.Idea.Id)
                     .ToDictionary(g => g.Key, g => g.First().StatusText);
+
+                // 重复待办的"今日已打卡"是当天状态，不算落实、不进已落实折叠带。
+                _checkedTodayIds = await _todos.GetCheckedTodayIdeaIdsAsync();
 
                 _plans = play.Where(x => x.PlanKind == 1 && !x.Done).ToList();
                 _done = play.Where(x => x.Done).ToList();
@@ -352,7 +360,7 @@ namespace PersonalHub.Client
             if (todayDue) duePrefix = "🟠 今天截止";
             else if (!done && _dueLabels.TryGetValue(idea.Id, out var dueText)) duePrefix = "⏰ " + dueText;
 
-            string metaText = MetaText(idea);
+            string metaText = MetaText(idea, _checkedTodayIds.Contains(idea.Id));
             if (duePrefix.Length > 0)
                 metaText = string.IsNullOrEmpty(metaText) ? duePrefix : duePrefix + " · " + metaText;
             var meta = new Label
@@ -380,9 +388,17 @@ namespace PersonalHub.Client
                     new ColumnDefinition(GridLength.Star),
                 },
                 ColumnSpacing = 7,
+                BackgroundColor = Colors.Transparent, // 让整块头部可命中，操作条区不参与展开手势
             };
             head.Add(circle, 0);
             head.Add(new VerticalStackLayout { Spacing = 1, Children = { title, meta } }, 1);
+
+            // 展开/收起只挂在头部。之前挂整张卡，点「详细/删除」时 Android 会把子控件的点击
+            // 同时送给父卡 Tap，等于刚展开又立刻收起，按钮根本点不到。操作条是 head 的兄弟节点，
+            // 它的点击不再经过这个手势。
+            var tap = new TapGestureRecognizer();
+            tap.Tapped += (_, _) => ToggleExpand(idea.Id);
+            head.GestureRecognizers.Add(tap);
 
             var bar = BuildActionBar(idea);
             _actionBars[idea.Id] = bar;
@@ -407,10 +423,6 @@ namespace PersonalHub.Client
                 Content = stack,
             };
 
-            var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => ToggleExpand(idea.Id);
-            card.GestureRecognizers.Add(tap);
-
             // 拖拽源。Android 上 DragGestureRecognizer 天然由长按触发，
             // 所以「长按拖动 = 换格」是系统行为，不需要额外判断长按时长。
             var drag = new DragGestureRecognizer();
@@ -425,19 +437,27 @@ namespace PersonalHub.Client
         }
 
         /// <summary>卡片第二行：已落实显示"已落实 · 日期"，有成果再挂一句。</summary>
-        private static string MetaText(LocalIdea idea)
+        private static string MetaText(LocalIdea idea, bool checkedToday = false)
         {
             long at = idea.Done && idea.DoneAt > 0 ? idea.DoneAt : idea.CreatedAt;
             string day = Period.DayStartOf(at).ToString("MM-dd");
 
+            // R45：拖进Ⅰ = 今天做。卡片上明说出来，免得"为什么它今天在日历里"变成猜谜。
+            string pick = idea.Urgent && idea.Important && idea.TodayPick == TodoDays.Today()
+                ? "⚡ 今天做 · "
+                : string.Empty;
+
+            // R46：重复待办当天打过卡要看得见，但圆圈仍是空的 —— 打卡 ≠ 永久落实。
+            string checkedText = !idea.Done && checkedToday ? "✅ 今日已打卡 · " : string.Empty;
+
             // 成果只在落实之后才算成果（和想法库一个口径）：
             // 没落实就贴了链接的，不该在格子里冒充"已完成"。
             if (idea.Done)
-                return !ArtifactHelper.HasAny(idea)
+                return pick + (!ArtifactHelper.HasAny(idea)
                     ? "已落实 · " + day
-                    : "已落实 · " + day + " · 有成果";
+                    : "已落实 · " + day + " · 有成果");
 
-            return day;
+            return pick + checkedText + day;
         }
 
         /// <summary>
@@ -593,6 +613,8 @@ namespace PersonalHub.Client
 
             idea.Urgent = urgent;
             idea.Important = important;
+            // R45：拖进Ⅰ = 明确"今天做"；拖出即撤销。不是截止日，明天自然过期，不算逾期。
+            idea.TodayPick = urgent && important ? TodoDays.Today() : string.Empty;
             idea.TouchedAt = now;
             idea.UpdatedAt = now;
             idea.Synced = false;

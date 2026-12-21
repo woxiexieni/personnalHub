@@ -77,7 +77,7 @@ namespace PersonalHub.Client.Controls
                 AutoSize = EditorAutoSizeOption.TextChanges,
                 MinimumHeightRequest = compact ? 96 : 220,
                 BackgroundColor = Colors.Transparent, 
-                TextColor = Colors.White,
+                TextColor = Colors.Black,
                 PlaceholderColor = Colors.Grey,
             };
             _editor.TextChanged += OnTextChanged;

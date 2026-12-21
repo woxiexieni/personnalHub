@@ -137,6 +137,15 @@ namespace PersonalHub.Client.Data
         public bool Important { get; set; } = true;
 
         /// <summary>
+        /// 「今天做」标记（yyyy-MM-dd，空 = 没标）。只在拖进Ⅰ象限时写入，拖出即清。
+        ///
+        /// 刻意不是截止日：它只负责让这条今天进一次日历待办，明天自然消失，
+        /// 不进截止提醒、不算逾期（R36 反转过"逾期天天铺"，不能从这条后门回来）。
+        /// 所以它和 Urgent/Important 一起走同步，换机当天还能对上。
+        /// </summary>
+        public string TodayPick { get; set; } = string.Empty;
+
+        /// <summary>
         /// 你最后一次**真的动过**这条的时刻（Unix 毫秒）；0 = 从没动过（老数据）。
         ///
         /// 为什么不复用 <see cref="UpdatedAt"/>：那是版本比较字段，同步回写、镜像覆盖都会改它。

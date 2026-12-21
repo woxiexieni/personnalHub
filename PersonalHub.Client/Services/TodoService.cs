@@ -1,5 +1,6 @@
 using System.Globalization;
 using PersonalHub.Client.Data;
+using PersonalHub.Client.common.SysSet;
 
 namespace PersonalHub.Client.Services
 {
@@ -75,6 +76,9 @@ namespace PersonalHub.Client.Services
 
         /// <summary>true=目标小项（红束）/ false=普通待办（蓝束）。</summary>
         public bool IsGoalStep => Rule?.IsGoalStep ?? false;
+
+        /// <summary>true=从四象限拖进Ⅰ带来的「今天做」（不是截止日 / 打卡规则）。</summary>
+        public bool IsTodayPick { get; init; }
 
         /// <summary>一次性待办是否已落实（= idea.Done）。重复待办这个恒 false，看 Achieved。</summary>
         public bool Done => Idea.Done;
@@ -160,15 +164,18 @@ namespace PersonalHub.Client.Services
         private readonly LocalRecordStore<LocalIdea> _ideas;
         private readonly LocalRecordStore<LocalTodoRule> _rules;
         private readonly LocalRecordStore<LocalTodoCheckin> _checkins;
+        private readonly RecordSyncService<LocalIdea> _ideaSync;
 
         public TodoService(
             LocalRecordStore<LocalIdea> ideas,
             LocalRecordStore<LocalTodoRule> rules,
-            LocalRecordStore<LocalTodoCheckin> checkins)
+            LocalRecordStore<LocalTodoCheckin> checkins,
+            RecordSyncService<LocalIdea> ideaSync)
         {
             _ideas = ideas;
             _rules = rules;
             _checkins = checkins;
+            _ideaSync = ideaSync;
         }
 
         // ============================================================
@@ -242,6 +249,25 @@ namespace PersonalHub.Client.Services
             return true;
         }
 
+        /// <summary>
+        /// 今天已打卡的想法 id（只看 RepeatMode=1 的自定义重复待办）。
+        /// 四象限用它显示"今日已打卡"，但**不改 idea.Done** —— 打卡是当天的事，不是永久落实。
+        /// </summary>
+        public async Task<HashSet<string>> GetCheckedTodayIdeaIdsAsync()
+        {
+            string today = TodoDays.Today();
+            var rules = (await GetAllRulesAsync().ConfigureAwait(false))
+                .Where(r => r.RepeatMode == 1).ToList();
+            if (rules.Count == 0) return new HashSet<string>();
+
+            var all = await _checkins.GetAllAsync().ConfigureAwait(false);
+            var hits = all.Where(c => !c.Deleted && c.CheckDay == today)
+                .Select(c => c.RuleId).ToHashSet();
+
+            return rules.Where(r => hits.Contains(r.Id))
+                .Select(r => r.IdeaId).ToHashSet();
+        }
+
         /// <summary>本轮打卡数。不限制在窗口内 —— 逾期"立刻做"补的卡也算数。</summary>
         public async Task<int> ProgressAsync(string ruleId, int round)
         {
@@ -290,6 +316,7 @@ namespace PersonalHub.Client.Services
             long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
             idea.Urgent = urgent;
             idea.Important = important;
+            idea.TodayPick = urgent && important ? TodoDays.Today() : string.Empty;
             idea.TouchedAt = now;
             idea.UpdatedAt = now;
             idea.Synced = false;
@@ -435,7 +462,13 @@ namespace PersonalHub.Client.Services
             await SaveRuleAsync(rule).ConfigureAwait(false);
         }
 
-        /// <summary>5 步法①立刻做 / 一次性待办落实：唯一写回 LocalIdea.Done 的出口，两个视图都读它。</summary>
+        /// <summary>
+        /// 5 步法①立刻做 / 一次性待办落实：唯一写回 LocalIdea.Done 的出口，两个视图都读它。
+        ///
+        /// R46：以前这里忘了标脏，日历勾完本地 Done=1 但 Synced 还是 true ——
+        /// 服务端/另一台设备收不到，甚至恢复时会被服务端旧版本盖回去（四象限就不勾了）。
+        /// 与 QuadrantPage / IdeaListPage 的落实动作对齐：标脏 + 触发一次同步。
+        /// </summary>
         public async Task MarkIdeaDoneAsync(string ideaId, bool done)
         {
             var idea = await _ideas.FindAsync(ideaId).ConfigureAwait(false);
@@ -445,8 +478,51 @@ namespace PersonalHub.Client.Services
             idea.DoneAt = done ? now : 0;
             idea.TouchedAt = now;
             idea.UpdatedAt = now;
+            idea.Synced = false;
             await _ideas.UpdateAsync(idea).ConfigureAwait(false);
+            _ = _ideaSync.SyncAsync();
         }
+
+        /// <summary>
+        /// 升级后一次性把"当前Ⅰ象限"补上「今天做」标记（用户 2026-12-18 拍板）。
+        /// 只跑一次：否则以后新拖进Ⅰ的项会被误当成"上次升级时的存量"。
+        /// 空库时不落标记位，等 StartupRestore 把服务端数据拉回来后再补。
+        /// </summary>
+        public async Task MigrateQuadrantTodayPickOnceAsync()
+        {
+            const string key = SysConfigParam.Keys.QuadrantTodayPickSeeded;
+            if (SysConfigParam.Get<bool>(key, false)) return;
+
+            try
+            {
+                string today = TodoDays.Today();
+                long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+                var targets = (await _ideas.GetAllAsync().ConfigureAwait(false))
+                    .Where(i => !i.Deleted && !i.IsVoided && i.Kind == 3 && i.PlanKind == 0
+                                && i.Urgent && i.Important && i.TodayPick != today)
+                    .ToList();
+
+                foreach (var idea in targets)
+                {
+                    idea.TodayPick = today;
+                    idea.UpdatedAt = now;
+                    idea.Synced = false;
+                    await _ideas.UpdateAsync(idea).ConfigureAwait(false);
+                }
+                SysConfigParam.Set(key, true);
+            }
+            catch
+            {
+                // 升级迁移失败不挡启动；下次启动还会重试（标记位没落）。
+            }
+        }
+
+        /// <summary>「今天做」只在当天、且仍留在Ⅰ象限才算数。</summary>
+        private static bool TodayPickOn(LocalIdea idea, string dayKey)
+            => idea.Kind == 3 && idea.PlanKind == 0 && idea.Urgent && idea.Important
+               && idea.TodayPick.Length > 0
+               && idea.TodayPick.Length == dayKey.Length
+               && string.Equals(idea.TodayPick, dayKey, StringComparison.Ordinal);
 
         // ============================================================
         // 渲染：按天 / 按状态组装 TodoCard
@@ -460,12 +536,21 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
-                // 只有走过「待办入口」（有 todo_rules 规则行）的才是待办。
-                // 想法库里随手记的「计划行动」只是想法（落在四象限 Ⅱ），没有规则行 ——
-                // 以前用 DefaultRule 把录入日当锚点，导致它凭空出现在今日待办（用户报的 bug）。
-                if (!rules.TryGetValue(idea.Id, out var rule)) continue;
-                if (!IsDueOn(rule, dayKey, idea.Done)) continue;
-                result.Add(BuildCard(idea, rule, checkins, dayKey));
+                bool picked = TodayPickOn(idea, dayKey);
+
+                // R45：拖进Ⅰ = 明确说"今天做"。这是独立的显式入口，不走 todo_rules；
+                // 没有规则行的想法仍不自动成为待办，只有这条标记例外。
+                if (!rules.TryGetValue(idea.Id, out var rule))
+                {
+                    if (picked) result.Add(BuildTodayPickCard(idea, dayKey));
+                    continue;
+                }
+                if (!IsDueOn(rule, dayKey, idea.Done))
+                {
+                    if (picked) result.Add(BuildTodayPickCard(idea, dayKey));
+                    continue;
+                }
+                result.Add(BuildCard(idea, rule, checkins, dayKey, picked));
             }
 
             return result
@@ -505,6 +590,11 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
+                // R45：「今天做」也打点，否则拖进Ⅰ后日历上看不出哪天多了这事。
+                if (!idea.Done && TodayPickOn(idea, idea.TodayPick)
+                    && TodoDays.InRange(idea.TodayPick, fromKey, toKey))
+                    days.Add(idea.TodayPick);
+
                 // 同上：没规则行的只是想法，不是待办 —— 不在日历上打点。
                 if (!rules.TryGetValue(idea.Id, out var r)) continue;
 
@@ -622,10 +712,14 @@ namespace PersonalHub.Client.Services
 
             foreach (var idea in ideas.Values)
             {
-                if (!rules.TryGetValue(idea.Id, out var rule)) continue;   // 没规则行的不是待办
+                bool picked = TodayPickOn(idea, today);
+                if (!rules.TryGetValue(idea.Id, out var rule))
+                {
+                    if (picked) result.Add(BuildTodayPickCard(idea, today));
+                    continue;
+                }
                 if (!includeDone && idea.Done && rule.RepeatMode == 1) continue;
-                var r = rule;
-                result.Add(BuildCard(idea, r, checkins, today));
+                result.Add(BuildCard(idea, rule, checkins, today, picked));
             }
 
             return result.OrderByDescending(c => c.Idea.CreatedAt).ToList();
@@ -636,16 +730,30 @@ namespace PersonalHub.Client.Services
         {
             var (ideas, rules, checkins) = await LoadAllAsync().ConfigureAwait(false);
             if (!ideas.TryGetValue(ideaId, out var idea)) return null;
+            string today = TodoDays.Today();
             rules.TryGetValue(ideaId, out var rule);
             var r = rule ?? DefaultRule(idea.Id, idea.CreatedAt);
-            return BuildCard(idea, r, checkins, TodoDays.Today());
+            return BuildCard(idea, r, checkins, today, TodayPickOn(idea, today));
         }
+
+        /// <summary>
+        /// 象限拖进Ⅰ的「今天做」卡：没有规则行、不是打卡，按一次性待办渲染。
+        /// Rule 留空，UI 的重复分支走不进去；落实仍走 MarkIdeaDoneAsync。
+        /// </summary>
+        private static TodoCard BuildTodayPickCard(LocalIdea idea, string dayKey) => new()
+        {
+            Idea = idea,
+            Rule = null,
+            IsTodayPick = true,
+            CardDay = dayKey,
+        };
 
         private static TodoCard BuildCard(
             LocalIdea idea,
             LocalTodoRule rule,
             Dictionary<(string, int), List<LocalTodoCheckin>> checkins,
-            string dayKey)
+            string dayKey,
+            bool todayPick = false)
         {
             var list = checkins.TryGetValue((idea.Id, rule.Round), out var c) ? c : new List<LocalTodoCheckin>();
             int done = list.Count;
@@ -695,6 +803,7 @@ namespace PersonalHub.Client.Services
             {
                 Idea = idea,
                 Rule = rule,
+                IsTodayPick = todayPick,
                 CheckedOnDay = checkedOnDay,
                 CardDay = dayKey,
                 Overdue = overdue,

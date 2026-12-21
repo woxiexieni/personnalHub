@@ -7,7 +7,7 @@ namespace PersonalHub.Client
 {
     /// <summary>
     /// 复盘列表（R43）：一个复盘一张卡，四段（目标/事实/差距/下一步）内嵌在卡里，
-    /// 默认展开、点段头收起。段下每条"# 标题 / 文字"可点开就地编辑，改完落库并触发同步。
+    /// R46：默认折叠、点段头展开。段下每条"# 标题 / 文字"可点开就地编辑，改完落库并触发同步。
     /// 右上角 ＋ 进 AI 对话页创建复盘。
     /// </summary>
     public partial class ReviewListPage : ContentPage
@@ -88,10 +88,14 @@ namespace PersonalHub.Client
             return card;
         }
 
-        /// <summary>一段：段头（点收起/展开）+ 段内编号条目。默认展开。</summary>
+        /// <summary>一段：段头（点展开/收起）+ 段内编号条目。R46：默认折叠。</summary>
         private View BuildSection(string reviewId, int section, Dictionary<int, List<LocalReviewItem>> sections)
         {
-            var body = new VerticalStackLayout { Spacing = 6, Padding = new Thickness(14, 0, 14, 10) };
+            var body = new VerticalStackLayout
+            {
+                Spacing = 6, Padding = new Thickness(14, 0, 14, 10),
+                IsVisible = false,   // 默认折叠：列表先给概览，想看哪段点哪段
+            };
             sections.TryGetValue(section, out var items);
             items ??= new List<LocalReviewItem>();
             if (items.Count == 0)
@@ -107,7 +111,7 @@ namespace PersonalHub.Client
 
             var headLabel = new Label
             {
-                Text = $"{ReviewService.SectionNames[section]} ▾",
+                Text = $"{ReviewService.SectionNames[section]} ▸",
                 FontSize = 13, FontAttributes = FontAttributes.Bold, TextColor = Blue,
                 Padding = new Thickness(14, 6, 14, 6),
             };

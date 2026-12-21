@@ -52,17 +52,40 @@ namespace PersonalHub.Client
             string when = RelativeDay(row.LastAnsweredAt);
             string count = row.AnswerCount == 0 ? "还没回答" : $"{row.AnswerCount} 条回答 · 最近 {when}";
 
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+             {
+                new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) }, // 左边占剩余空间
+                 new ColumnDefinition { Width = GridLength.Auto } // 右边刚好包住时间
+             },
+                ColumnSpacing = 8
+            };
+
             var title = new Label
             {
                 Text = row.Question.Title,
                 FontSize = 15, TextColor = Ink, FontAttributes = FontAttributes.Bold,
                 LineBreakMode = LineBreakMode.WordWrap,
             };
+
+            var timeLabel = new Label
+            {
+                Text = DateTimeOffset.FromUnixTimeMilliseconds(row.Question.CreatedAt).ToLocalTime().ToString("yyyy-MM-dd HH:mm"),//时间戳转本地时间，转想要的字符串格式
+                FontSize = 11,
+                TextColor = Colors.Gray,
+                VerticalOptions = LayoutOptions.Center
+            };
             var meta = new Label { Text = count, FontSize = 12, TextColor = Muted };
 
+            // 放到网格里：第0列、第0行；第1列、第0行
+            grid.Add(title, column: 0, row: 0);
+            grid.Add(timeLabel, column: 1, row: 0);
+            grid.Add(meta, column: 0, row: 1);
+
             var stack = new VerticalStackLayout { Spacing = 5 };
-            stack.Children.Add(title);
-            stack.Children.Add(meta);
+            stack.Children.Add(grid);
+ 
 
             var card = new Border
             {

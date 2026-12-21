@@ -319,6 +319,7 @@ namespace Personalhub
             PlanKind = p.Kind == 3 ? p.PlanKind : 0,
             Urgent = p.Urgent,
             Important = p.Important,
+            TodayPick = p.Kind == 3 && p.PlanKind == 0 ? p.TodayPick : string.Empty,
         };
 
         /// <summary>镜像下载用：不设 Synced（下载 ≠ 已上传）。</summary>
@@ -346,6 +347,7 @@ namespace Personalhub
             PlanKind = p.Kind == 3 ? p.PlanKind : 0,
             Urgent = p.Urgent,
             Important = p.Important,
+            TodayPick = p.Kind == 3 && p.PlanKind == 0 ? p.TodayPick ?? string.Empty : string.Empty,
         };
 
         // ============================================================

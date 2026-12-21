@@ -124,10 +124,12 @@ namespace personalHub.Server.Services
                 return resp;
             }
 
-            var (nextSection, question, items) = AiPrompts.ParseReviewChat(reply.Content);
+            var (nextSection, question, options, items) = AiPrompts.ParseReviewChat(reply.Content);
             resp.Ok = true;
             resp.NextSection = nextSection;
             resp.NextQuestion = question;
+            // R46：候选解读只作点选用，绝不进 items（四段只搬用户原话）。
+            resp.Options.AddRange(options);
             foreach (var (s, title, text) in items)
             {
                 resp.Items.Add(new AiItemDraft { Section = s, Title = title, Text = text });
