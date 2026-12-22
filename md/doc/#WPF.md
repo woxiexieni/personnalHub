@@ -4,7 +4,17 @@
 >
 > [list<T>,ObservableCollection<T>,ThreadSafeObservableCollection<T>](#[list<T>,ObservableCollection<T>,ThreadSafeObservableCollection<T>]())
 >
-> 
+> **[ResourceDictionary.MergedDictionaries](#ResourceDictionary.MergedDictionaries)**
+>
+> **[转换器IValueConverter](#IValueConverter )** 
+>
+> x:Static · Static/DynamicResource · Binding 三种取值
+>
+> DataContext · 勾选回写 · IsEnabled 联动
+>
+> 结构复用 附加属性 · Style · RelativeSource
+>
+> ### [MAUI手搓一个自定义控件绑定属性](#MAUI手搓一个自定义控件绑定属性)
 
 > ### #WPF随机
 >
@@ -93,7 +103,7 @@
 >    dispatcher.Invoke(() => StepItemList.Add(...));
 >    ```
 >
->    
+> 
 >
 > 3. ThreadSafeObservableCollection<T>自写的一个集合，继承 ObservableCollection<T>.解决不停使用dispatcher进行调度问题（追求代码完美）。
 >
@@ -101,62 +111,62 @@
 >    public class ThreadSafeObservableCollection<T> : ObservableCollection<T>
 >    {
 >        private readonly Dispatcher dispatcher;
->    
+>       
 >        public ThreadSafeObservableCollection()
 >            : this(Enumerable.Empty<T>())
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(Dispatcher dispatcher)
 >            : this(Enumerable.Empty<T>(), dispatcher)
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(IEnumerable collection)
 >            : this(collection, Application.Current.Dispatcher)
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(IEnumerable collection, Dispatcher dispatcher)
 >        {
 >            this.dispatcher = dispatcher;
->    
+>       
 >            foreach (T item in collection)
 >            {
 >                this.Add(item);
 >            }
 >        }
->    
+>       
 >        protected override void SetItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.SetItem(index, item));
 >        }
->    
+>       
 >        protected override void MoveItem(int oldIndex, int newIndex)
 >        {
 >            this.ExecuteOrInvoke(() => base.MoveItem(oldIndex, newIndex));
 >        }
->    
+>       
 >        protected override void ClearItems()
 >        {
 >            this.ExecuteOrInvoke(base.ClearItems);
 >        }
->    
+>       
 >        protected override void InsertItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.InsertItem(index, item));
 >        }
->    
+>       
 >        protected override void RemoveItem(int index)
 >        {
 >            this.ExecuteOrInvoke(() => base.RemoveItem(index));
 >        }
->    
+>       
 >        private void ExecuteOrInvoke(Action action)
 >        {
 >            if (this.dispatcher == null)
 >                return;
->    
+>       
 >            if (this.dispatcher.CheckAccess())
 >            {
 >                action();
@@ -169,6 +179,23 @@
 >    }
 >    ```
 >
->    
+> ### #ResourceDictionary.MergedDictionaries
 >
-> 
+> ```
+> WPF ResourceDictionary 的一个集合属性.
+> personnalhub也有，写在app.xaml里面，之后就可以用staticResource使用。
+> ```
+>
+> `DynamicResource`：保留一个 “引用”，用到的时候再查，资源变更自动更新
+>
+> <Setter> 样式Style里面用来给依赖属性赋值的单元。(DependencyProperty)
+>
+> ### #IValueConverter :想自定义转换器，需要手搓一个类继承这个接口
+>
+> ```
+> 3步
+> 写一个继承IValueConverter的类，
+> 然后就是在Converter.xaml注册key.
+> 直接使用就行
+> ```
+>

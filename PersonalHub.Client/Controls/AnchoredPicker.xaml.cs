@@ -4,11 +4,13 @@ using System.Globalization;
 using System.Linq;
 
 namespace PersonalHub.Client.Controls;
+/// <summary>
+/// 自己搞的自定义控件，可以实现点击控件后，在控件这个地方直接显示一个列表。
+/// </summary>
 
 public partial class AnchoredPicker : ContentView
 {
     //把字段注册到定义上的方法  IList+BindableProperty
-    //思考为什么这么写呀！
 
 
     public IList ItemsSource
@@ -23,9 +25,16 @@ public partial class AnchoredPicker : ContentView
         set => SetValue(SelectedItemProperty, value);
     }
 
+    //等于wpf的DependencyProperty 属性
+    /// <summary>
+    /// 注册依赖属性，
+    /// </summary>
     public static readonly BindableProperty ItemsSourceProperty =
     BindableProperty.Create(
-        nameof(ItemsSource), typeof(IList), typeof(AnchoredPicker), null,
+        nameof(ItemsSource),//属性名字
+        typeof(IList),//属性值类型
+        typeof(AnchoredPicker), //属于那个控件
+        null,
         propertyChanged: OnItemsSourceChanged);
 
     // ItemsSource 一被设置,直接喂给内部 CollectionView,不走 XAML 绑定
@@ -69,9 +78,8 @@ public partial class AnchoredPicker : ContentView
 		InitializeComponent();
 	}
 
-  
-
 }
+//继承IValueConverter的转换器
 public sealed class EqualConverter : IValueConverter
 {
     public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

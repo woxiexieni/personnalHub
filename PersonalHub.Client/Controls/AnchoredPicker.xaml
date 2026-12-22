@@ -6,6 +6,7 @@
              x:Class="PersonalHub.Client.Controls.AnchoredPicker"
              x:Name="Root">
     <!--不懂这个是干什么的-->
+    <!--继承IValueConverter的转换器-->
     <ContentView.Resources>
         <ctrl:EqualConverter x:Key="Eq" />
     </ContentView.Resources>

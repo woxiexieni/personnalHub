@@ -7,6 +7,7 @@
              
              Title="About">
 
+
     <Border Background="#FFFFFF" StrokeThickness="0" Padding="12.4">
         <Border.StrokeShape>
             <RoundRectangle CornerRadius="16"/>
@@ -28,7 +29,7 @@
             <!-- 行间分隔线：从文字位置起，不顶到左边缘 -->
                 <BoxView HeightRequest="1" Color="#F0F0EE" Margin="48,0,0,0"/>
 
-            <Grid ColumnDefinitions="Auto,*" ColumnSpacing="12">
+            <Grid ColumnDefinitions="Auto,*,*" ColumnSpacing="12">
                 <Label Text="{Binding [IsAutoRecordMoneyOpen],
                        Source={x:Static helper:languageExtention.instance}}" 
                        Grid.Column="0"
@@ -41,10 +42,13 @@
                         ThumbColor="White"
                         VerticalOptions="Center"
                         />
-               
+                <Label Grid.Column="2"
+                       Text="{Binding Source='自定义转换器测试',Converter={StaticResource commonConvert}}"
+                       TextColor="Red" FontSize="16"/>
             </Grid>
+           
 
-            </VerticalStackLayout>
+        </VerticalStackLayout>
     </Border>
     
 </ContentPage>

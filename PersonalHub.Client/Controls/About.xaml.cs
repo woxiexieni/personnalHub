@@ -12,9 +12,6 @@ public partial class About : ContentPage
 
     public SysConfigParam _sysConfigParam;
 
-
-
-
     public About(SysConfigParam sysConfigParam)
 	{
         _sysConfigParam = sysConfigParam;
