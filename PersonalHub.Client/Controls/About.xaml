@@ -4,9 +4,7 @@
              x:Class="PersonalHub.Client.Controls.About"
              xmlns:ctrl="clr-namespace:PersonalHub.Client.Controls"
              xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
-             
              Title="About">
-
 
     <Border Background="#FFFFFF" StrokeThickness="0" Padding="12.4">
         <Border.StrokeShape>
