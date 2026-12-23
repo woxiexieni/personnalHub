@@ -44,7 +44,18 @@
                        Text="{Binding Source='自定义转换器测试',Converter={StaticResource commonConvert}}"
                        TextColor="Red" FontSize="16"/>
             </Grid>
-           
+
+            <RadioButton Content="选择1"
+                         TextColor="Black"
+                         IsChecked="{Binding radioTest,Converter={StaticResource IsEqualIntConverter},ConverterParameter=1}"/>
+            
+            <RadioButton Content="选择2"
+                         TextColor="Black"
+                         IsChecked="{Binding radioTest,Converter={StaticResource IsEqualIntConverter},ConverterParameter=2}"/>
+
+            <RadioButton Content="选择3"
+                         TextColor="Black"
+                         IsChecked="{Binding radioTest,Converter={StaticResource IsEqualIntConverter},ConverterParameter=3}"/>
 
         </VerticalStackLayout>
     </Border>

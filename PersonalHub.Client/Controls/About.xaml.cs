@@ -1,16 +1,19 @@
 
 using PersonalHub.Client.common.Helper;
 using PersonalHub.Client.common.SysSet;
-using System.Linq;
-
-
+using PropertyChanged;
 namespace PersonalHub.Client.Controls;
 
-
+/// <summary>
+/// 加了PropertyChanged 这个属性，下面的每一个属性都默认 作用是：编译时自动给这个类插上 INotifyPropertyChanged 实现 + 在自动属性 set 里自动抛 PropertyChanged，不用手写样板代码，
+/// </summary>
+[AddINotifyPropertyChangedInterface]
 public partial class About : ContentPage
 {
 
-    public SysConfigParam _sysConfigParam;
+    public SysConfigParam _sysConfigParam {  get; set; }
+
+    public int  radioTest {  get; set; }
 
     public About(SysConfigParam sysConfigParam)
 	{

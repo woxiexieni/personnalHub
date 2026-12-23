@@ -26,4 +26,26 @@ namespace PersonalHub.Client.common.converters
             throw new NotImplementedException();
         }
     }
+
+    public class IsEqualIntConverter : IValueConverter
+    {
+        public object? Convert(object? value, Type targetType, object? parameter, CultureInfo culture)
+        {
+            if (!int.TryParse(parameter?.ToString(), out int targetVal))
+                return false;
+
+            if(!int.TryParse(value?.ToString(),out int val))
+                return false;
+            return  val == targetVal;
+        }
+
+        public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
+        {
+            if (value == null) 
+                return false;
+
+            return value.ToString();
+        }
+    }
+
 }

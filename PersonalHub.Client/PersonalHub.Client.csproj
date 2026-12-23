@@ -224,6 +224,7 @@
 		<!-- 待办提醒(R46)：系统级本地通知（Android AlarmManager / iOS 本地通知），App 退了也能到点弹通知+振动。
 		     11.1.4 是 net8/android34/windows 兼容的最后稳定版；12.x 起升 net9。 -->
 		<PackageReference Include="Plugin.LocalNotification" Version="11.1.4" />
+		<PackageReference Include="PropertyChanged.Fody" Version="4.1.0" />
 		<!-- R46 附带修复：LocalNotification 拉进来新一轮 AndroidX（Fragment/Activity/Lifecycle），
 		     但 MAUI 8 自带的 *Ktx 还是旧版，旧 Ktx jar 和新主包里有同名类，D8 打包报 JAVA0000 duplicate class。
 		     把这些 Ktx 对齐到与主包一致的版本。 -->

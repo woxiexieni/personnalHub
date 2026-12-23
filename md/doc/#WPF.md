@@ -8,13 +8,19 @@
 >
 > **[转换器IValueConverter](#IValueConverter )** 
 >
-> x:Static · Static/DynamicResource · Binding 三种取值
+> [x:Static · Static/DynamicResource · Binding 三种取值](#x:Static · Static/DynamicResource · Binding 三种取值)
 >
 > DataContext · 勾选回写 · IsEnabled 联动
 >
 > 结构复用 附加属性 · Style · RelativeSource
 >
 > ### [MAUI手搓一个自定义控件绑定属性](#MAUI手搓一个自定义控件绑定属性)
+>
+> C#和C++程序互相调用 D:\work\src\develop\Common\Ndc\NdcReaderLoader.cs 里面
+>
+>  SDK 项目
+>
+> `Application.Current.Resources.MergedDictionaries`（应用程序级总字典）。
 
 > ### #WPF随机
 >
@@ -111,62 +117,62 @@
 >    public class ThreadSafeObservableCollection<T> : ObservableCollection<T>
 >    {
 >        private readonly Dispatcher dispatcher;
->       
+>    
 >        public ThreadSafeObservableCollection()
 >            : this(Enumerable.Empty<T>())
 >        {
 >        }
->       
+>    
 >        public ThreadSafeObservableCollection(Dispatcher dispatcher)
 >            : this(Enumerable.Empty<T>(), dispatcher)
 >        {
 >        }
->       
+>    
 >        public ThreadSafeObservableCollection(IEnumerable collection)
 >            : this(collection, Application.Current.Dispatcher)
 >        {
 >        }
->       
+>    
 >        public ThreadSafeObservableCollection(IEnumerable collection, Dispatcher dispatcher)
 >        {
 >            this.dispatcher = dispatcher;
->       
+>    
 >            foreach (T item in collection)
 >            {
 >                this.Add(item);
 >            }
 >        }
->       
+>    
 >        protected override void SetItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.SetItem(index, item));
 >        }
->       
+>    
 >        protected override void MoveItem(int oldIndex, int newIndex)
 >        {
 >            this.ExecuteOrInvoke(() => base.MoveItem(oldIndex, newIndex));
 >        }
->       
+>    
 >        protected override void ClearItems()
 >        {
 >            this.ExecuteOrInvoke(base.ClearItems);
 >        }
->       
+>    
 >        protected override void InsertItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.InsertItem(index, item));
 >        }
->       
+>    
 >        protected override void RemoveItem(int index)
 >        {
 >            this.ExecuteOrInvoke(() => base.RemoveItem(index));
 >        }
->       
+>    
 >        private void ExecuteOrInvoke(Action action)
 >        {
 >            if (this.dispatcher == null)
 >                return;
->       
+>    
 >            if (this.dispatcher.CheckAccess())
 >            {
 >                action();
@@ -190,7 +196,7 @@
 >
 > <Setter> 样式Style里面用来给依赖属性赋值的单元。(DependencyProperty)
 >
-> ### #IValueConverter :想自定义转换器，需要手搓一个类继承这个接口
+> ### #IValueConverter :想自定义转换器，需要手搓一个类继承这个接口（ok)
 >
 > ```
 > 3步
@@ -198,4 +204,12 @@
 > 然后就是在Converter.xaml注册key.
 > 直接使用就行
 > ```
+
+### #x:Static · Static/· Binding 三种取值
+
+> 1. Static 我的理解就是写一个resourceDixtarty，在app.xaml注册到resource merge里面，
 >
+>    使用就可以用staticsource.
+>
+> 2. DynamicResource ==如何实现动态更新主题。
+>    写color.white,color.red,等资源文件。app.xaml注册到Dictionary<string, ResourceDictionary> 里面暂存。

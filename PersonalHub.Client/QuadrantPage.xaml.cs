@@ -106,6 +106,12 @@ namespace PersonalHub.Client
         /// Properties 在个别平台/版本上会丢，这里留一条"页面内存"兜底，拖拽不依赖数据包序列化。
         /// </summary>
         private string? _draggingId;
+#if ANDROID
+        /// <summary>原生拖放监听器留强引用，避免被 GC 后落点回调丢失。</summary>
+        private readonly List<Java.Lang.Object> _androidDropListeners = new();
+        /// <summary>已挂过原生落点监听的格子平台视图，避免 HandlerChanged 重复挂。</summary>
+        private readonly HashSet<Android.Views.View> _dropHookedCells = new();
+#endif
 
         /// <summary>哪条折叠带是展开的。同一时间只开一条，收起时四象限回来。</summary>
         private Band _openBand = Band.None;
@@ -150,6 +156,25 @@ namespace PersonalHub.Client
             AttachDrop(Cell2, urgent: false, important: true);
             AttachDrop(Cell3, urgent: true, important: false);
             AttachDrop(Cell4, urgent: false, important: false);
+
+            // 完成详情浮层：点独立遮罩关闭（绝不给包着内容的根 Grid 挂 Tap）
+            DoneInfoDim.GestureRecognizers.Add(
+                new TapGestureRecognizer { Command = new Command(HideDoneInfo) });
+        }
+
+        protected override bool OnBackButtonPressed()
+        {
+            if (DoneInfoOverlay.IsVisible)
+            {
+                HideDoneInfo();
+                return true;
+            }
+            if (AiSheetHost.IsVisible)
+            {
+                HideAiSheet();
+                return true;
+            }
+            return base.OnBackButtonPressed();
         }
 
         protected override async void OnAppearing()
@@ -403,7 +428,12 @@ namespace PersonalHub.Client
             // 同时送给父卡 Tap，等于刚展开又立刻收起，按钮根本点不到。操作条是 head 的兄弟节点，
             // 它的点击不再经过这个手势。
             var tap = new TapGestureRecognizer();
-            tap.Tapped += (_, _) => ToggleExpand(idea.Id);
+            // 已落实的卡片点一下弹「完成详情」（落实时间/成果/正文），未落实的照旧展开操作条。
+            tap.Tapped += (_, _) =>
+            {
+                if (idea.Done) _ = ShowDoneInfoAsync(idea);
+                else ToggleExpand(idea.Id);
+            };
             head.GestureRecognizers.Add(tap);
 
             var bar = BuildActionBar(idea);
@@ -413,35 +443,10 @@ namespace PersonalHub.Client
             // 想接着留成果还得重新点一次卡。
             if (idea.Id == _expandedId) bar.IsVisible = true;
 
-            // 拖拽手柄：照时间线确认页已跑通的方案 —— 拖手势必须挂在**没有其它手势**的独立 View 上。
-            // 之前给整卡/头部挂原生长按全失败：head 有 Tap（Android 上变成 OnTouchListener 消费触摸），
-            // 触摸先被子手势截获，父卡的长按 drag 永远收不到。手柄只挂 drag，一按就起拖，稳。
-            // 手柄是 head 的兄弟节点（不是子节点），点标题展开与长按拖动互不抢触摸。
-            var handle = new Label
-            {
-                Text = "⠿  长按拖动换格",
-                FontSize = 11,
-                HorizontalTextAlignment = TextAlignment.End,
-                Padding = new Thickness(0, 2, 2, 2),
-                HeightRequest = 22,
-            };
-            handle.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#9A9890"), Color.FromArgb("#6E6C66"));
-            var drag = new DragGestureRecognizer();
-            drag.DragStarting += (_, e) =>
-            {
-                _draggingId = idea.Id;
-                try { e.Data.Properties["ideaId"] = idea.Id; }
-                catch { /* 个别平台不支持 Properties，还有 _draggingId 兜底 */ }
-                try { e.Data.Text = idea.Id; }
-                catch { /* 个别平台不支持 Text */ }
-            };
-            handle.GestureRecognizers.Add(drag);
-
             var stack = new VerticalStackLayout
             {
                 Spacing = 0,
-                Children = { handle, head, bar },
+                Children = { head, bar },
             };
 
             var card = new Border
@@ -453,6 +458,29 @@ namespace PersonalHub.Client
                 StrokeShape = new RoundRectangle { CornerRadius = 8 },
                 Content = stack,
             };
+
+#if ANDROID
+            // 整卡长按 = 拖拽，点一下 = 展开（用户明确不要 ⠿ 手柄）。
+            // 长按和点击在 Android 上本来就是两条互斥路径：按住超过长按阈值触发原生 LongClick
+            // → StartAndroidDrag；起拖后系统给原视图发 ACTION_CANCEL，这次按下不会再补一个点击展开。
+            // 短按抬起才走 head 的 Tap → 展开操作条。
+            // 关键：card 和 head 都要挂 —— head 是 clickable 子 View，长按到头部时触摸被它吃掉，
+            // 只挂 card 会收不到；两处都挂并统一用整卡视图做拖影，头部/空白处长按都能拖。
+            HookAndroidLongDrag(card, card, idea.Id);
+            HookAndroidLongDrag(head, card, idea.Id);
+#else
+            // Windows（鼠标）：仍用 MAUI 原生拖放，长按/拖动由系统区分
+            var drag = new DragGestureRecognizer();
+            drag.DragStarting += (_, e) =>
+            {
+                _draggingId = idea.Id;
+                try { e.Data.Properties["ideaId"] = idea.Id; }
+                catch { /* 个别平台不支持 Properties，还有 _draggingId 兜底 */ }
+                try { e.Data.Text = idea.Id; }
+                catch { /* 个别平台不支持 Text */ }
+            };
+            card.GestureRecognizers.Add(drag);
+#endif
 
             return card;
         }
@@ -482,9 +510,34 @@ namespace PersonalHub.Client
         }
 
         /// <summary>
-        /// 展开后才出现的一行：留成果 / 改成果 / 删除。
+        /// 扁平文字按钮（操作条专用）。
         ///
-        /// 为什么这两个藏起来、而「已落实」放在外面：
+        /// 为什么操作条一律用 Button 而不是 Label + TapGestureRecognizer：
+        /// 后者在 Android 上是 MAUI 合成手势，字号 10、热区只有几个字，和 head 的展开 Tap、
+        /// 卡片的拖放手势挤在同一棵视图树里时，触摸容易被别的手势截走 → 表现为"转小项点不了"。
+        /// Button 在 Android 上是原生 Clickable View，点击可靠、热区够大，跟页面里其它按钮一致。
+        /// </summary>
+        private static Button BarButton(string text, Color foreground, Func<Task> onClick)
+        {
+            var btn = new Button
+            {
+                Text = text,
+                FontSize = 11,
+                TextColor = foreground,
+                BackgroundColor = Colors.Transparent,
+                BorderWidth = 0,
+                Padding = new Thickness(4, 2),
+                HeightRequest = 32,
+                VerticalOptions = LayoutOptions.Center,
+            };
+            btn.Clicked += async (_, _) => await onClick();
+            return btn;
+        }
+
+        /// <summary>
+        /// 展开后才出现的一行：详细 / 留成果 / 转小项 / 删除。
+        ///
+        /// 为什么藏起来、而「已落实」放在外面：
         /// 已落实一天点 1~3 次，留成果一条想法一生一次，删除一周 0~1 次。
         /// 按频率分配显性程度 —— 高频用零成本的动作，低频藏一层，误触代价也就不存在了。
         /// </summary>
@@ -492,72 +545,37 @@ namespace PersonalHub.Client
         {
             var bar = new HorizontalStackLayout
             {
-                Spacing = 14,
+                Spacing = 4,
                 HorizontalOptions = LayoutOptions.End,
                 IsVisible = false,
-                Margin = new Thickness(0, 6, 0, 0),
+                Margin = new Thickness(0, 4, 0, 0),
             };
 
             // R44：「详细」→ 进待办页（TodoEntryPage，带 id 即编辑）去设截止日期 / 奖励 / 重复 / 时间。
             // 象限只摆"多急多重"，细节全在那一页；这里给入口，省得回想法库翻出这条再改。
             if (!idea.Done)
-            {
-                var detail = new Label { Text = "详细", FontSize = 10, TextColor = LinkBlue };
-                var detailTap = new TapGestureRecognizer();
-                detailTap.Tapped += async (_, _) => await OpenTodoDetailAsync(idea);
-                detail.GestureRecognizers.Add(detailTap);
-                bar.Children.Add(detail);
-            }
+                bar.Children.Add(BarButton("详细", LinkBlue, () => OpenTodoDetailAsync(idea)));
 
             // 没落实就不给留成果 —— 之前未完成小项也冒出这个入口，是本轮要修的 bug
             if (idea.Done)
             {
-                bool hasArtifact = ArtifactHelper.HasAny(idea);
-                if (hasArtifact)
+                if (ArtifactHelper.HasAny(idea))
                 {
-                    var open = new Label { Text = "看", FontSize = 10, TextColor = LinkBlue };
-                    var openTap = new TapGestureRecognizer();
-                    openTap.Tapped += async (_, _) => await OpenArtifactAsync(idea);
-                    open.GestureRecognizers.Add(openTap);
-                    bar.Children.Add(open);
-
-                    var edit = new Label { Text = "改", FontSize = 10, TextColor = Muted };
-                    var editTap = new TapGestureRecognizer();
-                    editTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
-                    edit.GestureRecognizers.Add(editTap);
-                    bar.Children.Add(edit);
+                    bar.Children.Add(BarButton("看", LinkBlue, () => OpenArtifactAsync(idea)));
+                    bar.Children.Add(BarButton("改", Muted, () => EditArtifactAsync(idea)));
                 }
                 else
                 {
-                    var add = new Label { Text = "留成果", FontSize = 10, TextColor = LinkBlue };
-                    var addTap = new TapGestureRecognizer();
-                    addTap.Tapped += async (_, _) => await EditArtifactAsync(idea);
-                    add.GestureRecognizers.Add(addTap);
-                    bar.Children.Add(add);
+                    bar.Children.Add(BarButton("留成果", LinkBlue, () => EditArtifactAsync(idea)));
                 }
             }
 
             // 「转小项」：能干的想法挂到某个目标下当小项（R18）。
             // 只给"能干的、还没转出去的"：计划类有它自己的「转成目标」，落实过的不算。
             if (idea.Kind == 3 && idea.PlanKind == 0 && !idea.Done && string.IsNullOrEmpty(idea.GoalId))
-            {
-                var toStep = new Label { Text = "转小项", FontSize = 10, TextColor = LinkBlue };
-                var toStepTap = new TapGestureRecognizer();
-                toStepTap.Tapped += async (_, _) => await ConvertToStepAsync(idea);
-                toStep.GestureRecognizers.Add(toStepTap);
-                bar.Children.Add(toStep);
-            }
+                bar.Children.Add(BarButton("转小项", LinkBlue, () => ConvertToStepAsync(idea)));
 
-            var del = new Label
-            {
-                Text = "删除",
-                FontSize = 10,
-                TextColor = DangerRed,
-            };
-            var delTap = new TapGestureRecognizer();
-            delTap.Tapped += async (_, _) => await DeleteAsync(idea);
-            del.GestureRecognizers.Add(delTap);
-            bar.Children.Add(del);
+            bar.Children.Add(BarButton("删除", DangerRed, () => DeleteAsync(idea)));
 
             return bar;
         }
@@ -589,9 +607,17 @@ namespace PersonalHub.Client
 
         private void AttachDrop(View cell, bool urgent, bool important)
         {
-            // 落点统一用 MAUI DropGestureRecognizer —— 与时间线确认页跑通的方案一致，
-            // 也和卡片手柄上的 DragGestureRecognizer 天然配套（同一套手势通道）。
-            // 之前 Android 用原生 SetOnDragListener 配原生 LongClick 起拖，两端都收不到事件。
+#if ANDROID
+            // Android：原生拖放，与卡片上的原生 LongClick 起拖配套。
+            // 不能再叠 MAUI DropGestureRecognizer —— 它的 SetOnDragListener 会互相覆盖。
+            // 格子最外层 Grid 和内层 ScrollView 都挂一份，落在卡片任意处都能接住。
+            HookAndroidDrop(cell, cell, urgent, important);
+            if (cell is Grid grid && grid.Children.Count >= 2 && grid.Children[1] is Grid inner
+                && inner.Children.OfType<ScrollView>().FirstOrDefault() is ScrollView scroll)
+            {
+                HookAndroidDrop(scroll, scroll, urgent, important);
+            }
+#else
             var drop = new DropGestureRecognizer { AllowDrop = true };
 
             drop.DragOver += (_, e) =>
@@ -633,6 +659,7 @@ namespace PersonalHub.Client
                 };
                 scroll.GestureRecognizers.Add(innerDrop);
             }
+#endif
         }
 
         private async Task OnDroppedAsync(DropEventArgs e, bool urgent, bool important)
@@ -675,6 +702,116 @@ namespace PersonalHub.Client
             ShowStatus($"已放到「{QuadrantName(urgent, important)}」。");
             _ = _ideaSync.SyncAsync();
         }
+
+#if ANDROID
+        /// <summary>
+        /// 给命中视图挂原生长按起拖。hitView 是接收长按的视图（card 或 head），
+        /// shadowSource 是做拖影的视图（统一用整卡 card）。e.Handled=true 抑制长按误触发展开。
+        /// </summary>
+        private void HookAndroidLongDrag(View hitView, View shadowSource, string ideaId)
+        {
+            bool hooked = false;
+            hitView.HandlerChanged += (_, _) =>
+            {
+                if (hooked) return;
+                if (hitView.Handler?.PlatformView is not Android.Views.View pv) return;
+                hooked = true;
+                pv.LongClickable = true;
+                pv.LongClick += (_, e) =>
+                {
+                    e.Handled = true;
+                    var shadow = shadowSource.Handler?.PlatformView as Android.Views.View ?? pv;
+                    StartAndroidDrag(shadow, ideaId);
+                };
+            };
+        }
+
+        /// <summary>给格子/内层滚动区挂原生落点监听，去重用 _dropHookedCells。</summary>
+        private void HookAndroidDrop(View host, View feedback, bool urgent, bool important)
+        {
+            host.HandlerChanged += (_, _) =>
+            {
+                if (host.Handler?.PlatformView is not Android.Views.View pv) return;
+                if (!_dropHookedCells.Add(pv)) return;
+                var listener = new QuadrantDropListener(this, feedback, urgent, important);
+                _androidDropListeners.Add(listener);
+                pv.SetOnDragListener(listener);
+            };
+        }
+
+        /// <summary>Android 原生起拖：把 idea id 放进 ClipData，整卡视图做拖影。</summary>
+        private void StartAndroidDrag(Android.Views.View source, string ideaId)
+        {
+            _draggingId = ideaId;
+            try
+            {
+                var clip = Android.Content.ClipData.NewPlainText("ideaId", ideaId);
+                var shadow = new Android.Views.View.DragShadowBuilder(source);
+                if (OperatingSystem.IsAndroidVersionAtLeast(24))
+                    source.StartDragAndDrop(clip, shadow, (Java.Lang.Object?)null, 0);
+                else
+                    source.StartDrag(clip, shadow, (Java.Lang.Object?)null, 0);
+            }
+            catch
+            {
+                // 起拖失败不影响点击/勾选
+            }
+        }
+
+        /// <summary>四格的原生落点监听：进入变淡、离开恢复、松手落格。</summary>
+        private sealed class QuadrantDropListener : Java.Lang.Object, Android.Views.View.IOnDragListener
+        {
+            private readonly QuadrantPage _page;
+            private readonly View _feedback;
+            private readonly bool _urgent;
+            private readonly bool _important;
+
+            public QuadrantDropListener(QuadrantPage page, View feedback, bool urgent, bool important)
+            {
+                _page = page;
+                _feedback = feedback;
+                _urgent = urgent;
+                _important = important;
+            }
+
+            public bool OnDrag(Android.Views.View? v, Android.Views.DragEvent? e)
+            {
+                if (e is null) return true;
+                try
+                {
+                    switch (e.Action)
+                    {
+                        case Android.Views.DragAction.Entered:
+                        case Android.Views.DragAction.Location:
+                            _feedback.Opacity = 0.72;
+                            break;
+                        case Android.Views.DragAction.Exited:
+                        case Android.Views.DragAction.Ended:
+                            _feedback.Opacity = 1;
+                            break;
+                        case Android.Views.DragAction.Drop:
+                            _feedback.Opacity = 1;
+                            string? id = null;
+                            try { id = e.ClipData?.GetItemAt(0)?.Text; } catch { }
+                            if (string.IsNullOrEmpty(id)) id = _page._draggingId;
+                            _page._draggingId = null;
+                            if (!string.IsNullOrEmpty(id))
+                            {
+                                string realId = id!;
+                                _page.Dispatcher.Dispatch(async () =>
+                                    await _page.ApplyDropAsync(realId, _urgent, _important));
+                            }
+                            break;
+                    }
+                }
+                catch
+                {
+                    // 拖放回调里绝不抛，免得把系统的 drag 流程弄挂
+                }
+                return true;
+            }
+        }
+#endif
 
         /// <summary>
         /// 从拖放数据里取想法 id。
@@ -821,6 +958,157 @@ namespace PersonalHub.Client
             _ = _ideaSync.SyncAsync();
         }
 
+        // ============================================================
+        // 已落实卡片的完成详情浮层
+        // ============================================================
+
+        /// <summary>
+        /// 点已落实卡片弹出：落实时间、正文、成果（文字/链接全文或图片）、象限、历时。
+        /// 底部给「改成果 / 取消落实 / 删除」入口，跟卡片操作条同一套动作，不另造逻辑。
+        /// </summary>
+        private async Task ShowDoneInfoAsync(LocalIdea idea)
+        {
+            DoneInfoTitle.Text = "✓ 已落实 · 完成详情";
+            DoneInfoBody.Children.Clear();
+
+            // 落实时间（精确到分），没有 DoneAt 的老数据退回不显示具体时刻
+            string doneText = idea.DoneAt > 0
+                ? Period.ToLocalTime(idea.DoneAt).ToString("yyyy-MM-dd HH:mm")
+                : "（时间未记录）";
+            DoneInfoBody.Children.Add(DoneInfoRow("落实于", doneText));
+
+            // 从记下到落实过了多久（同一天就不啰嗦）
+            if (idea.DoneAt > idea.CreatedAt && idea.CreatedAt > 0)
+            {
+                int days = (int)Math.Round((idea.DoneAt - idea.CreatedAt) / 86400000d);
+                if (days >= 1)
+                    DoneInfoBody.Children.Add(DoneInfoRow("历时", $"记下后 {days} 天落实"));
+            }
+
+            DoneInfoBody.Children.Add(DoneInfoRow("象限", QuadrantName(idea.Urgent, idea.Important)));
+            DoneInfoBody.Children.Add(DoneInfoRow("内容", idea.Text ?? string.Empty));
+
+            // 成果：图片显示缩略图（点一下看大图），文字/链接显示全文（可点「打开」）
+            if (ArtifactHelper.HasAny(idea))
+            {
+                if (idea.ArtifactKind == ArtifactHelper.Image)
+                {
+                    var img = await _artifactImages.GetAsync(idea.Id);
+                    if (img is not null && img.Jpeg.Length > 0)
+                    {
+                        var thumb = new Image
+                        {
+                            Source = ImageSource.FromStream(() => new MemoryStream(img.Jpeg)),
+                            HeightRequest = 180,
+                            Aspect = Aspect.AspectFit,
+                            HorizontalOptions = LayoutOptions.Start,
+                        };
+                        var tap = new TapGestureRecognizer();
+                        tap.Tapped += async (_, _) =>
+                            await Controls.ArtifactViewPage.ShowAsync(img.Jpeg, ArtifactHelper.DisplayText(idea));
+                        thumb.GestureRecognizers.Add(tap);
+                        DoneInfoBody.Children.Add(new VerticalStackLayout
+                        {
+                            Spacing = 4,
+                            Children =
+                            {
+                                DoneInfoLabel("成果 · 图片（点一下看大图）", "#888780"),
+                                thumb,
+                            },
+                        });
+                    }
+                    string caption = ArtifactHelper.DisplayText(idea);
+                    if (!string.IsNullOrWhiteSpace(caption))
+                        DoneInfoBody.Children.Add(DoneInfoRow("说明", caption));
+                }
+                else
+                {
+                    string uri = ArtifactHelper.DisplayText(idea);
+                    DoneInfoBody.Children.Add(DoneInfoRow("成果", uri));
+                    var openBtn = new Button
+                    {
+                        Text = "打开成果",
+                        FontSize = 12,
+                        HeightRequest = 32,
+                        Padding = new Thickness(12, 0),
+                        HorizontalOptions = LayoutOptions.Start,
+                        BackgroundColor = Color.FromArgb("#E8F1EA"),
+                        TextColor = Color.FromArgb("#2F6B3C"),
+                        CornerRadius = 10,
+                    };
+                    openBtn.Clicked += async (_, _) => await OpenArtifactAsync(idea);
+                    DoneInfoBody.Children.Add(openBtn);
+                }
+            }
+            else
+            {
+                DoneInfoBody.Children.Add(DoneInfoLabel("成果：还没留", "#888780"));
+            }
+
+            // 底部动作按钮（与操作条同一套）；改成果/取消落实后浮层关掉并重画
+            DoneInfoActions.Children.Clear();
+            void AddAction(string text, Color fg, Color bg, Func<Task> run)
+            {
+                var btn = new Button
+                {
+                    Text = text, FontSize = 12, HeightRequest = 34,
+                    Padding = new Thickness(10, 0),
+                    BackgroundColor = bg, TextColor = fg, CornerRadius = 10,
+                };
+                btn.Clicked += async (_, _) =>
+                {
+                    HideDoneInfo();
+                    await run();
+                };
+                DoneInfoActions.Children.Add(btn);
+                Grid.SetColumn(btn, DoneInfoActions.Children.Count - 1);
+            }
+            DoneInfoActions.ColumnDefinitions.Clear();
+            for (int i = 0; i < 4; i++)
+                DoneInfoActions.ColumnDefinitions.Add(new ColumnDefinition(GridLength.Star));
+
+            AddAction(ArtifactHelper.HasAny(idea) ? "改成果" : "留成果",
+                LinkBlue, Color.FromArgb("#E6F1FB"), () => EditArtifactAsync(idea));
+            AddAction("取消落实", Muted, Color.FromArgb("#F1EFE8"), () => ToggleDoneAsync(idea));
+            AddAction("删除", DangerRed, Color.FromArgb("#FCEBEB"), () => DeleteAsync(idea));
+            AddAction("关闭", Color.FromArgb("#5F5E5A"), Color.FromArgb("#F1EFE8"),
+                () => { HideDoneInfo(); return Task.CompletedTask; });
+
+            DoneInfoOverlay.IsVisible = true;
+        }
+
+        private static Label DoneInfoLabel(string text, string hex) => new()
+        {
+            Text = text, FontSize = 11, TextColor = Color.FromArgb(hex),
+        };
+
+        private static View DoneInfoRow(string key, string value)
+        {
+            var grid = new Grid
+            {
+                ColumnDefinitions = new ColumnDefinitionCollection
+                {
+                    new ColumnDefinition(52),
+                    new ColumnDefinition(GridLength.Star),
+                },
+                ColumnSpacing = 8,
+            };
+            var k = DoneInfoLabel(key, "#888780");
+            var v = new Label
+            {
+                Text = value, FontSize = 13, TextColor = Ink,
+                LineBreakMode = LineBreakMode.WordWrap,
+            };
+            grid.Children.Add(k);
+            Grid.SetColumn(v, 1);
+            grid.Children.Add(v);
+            return grid;
+        }
+
+        private void HideDoneInfo() => DoneInfoOverlay.IsVisible = false;
+
+        private void OnCloseDoneInfoClicked(object? sender, EventArgs e) => HideDoneInfo();
+
         private async Task DeleteAsync(LocalIdea idea)
         {
             // 不弹确认框：确认框每次都要点，误删却只有百分之一。
@@ -932,7 +1220,7 @@ namespace PersonalHub.Client
             DoneBand.BackgroundColor = _openBand == Band.Done ? Color.FromArgb("#F1EFE8") : Colors.Transparent;
 
             HeaderLabel.Text = quad
-                ? "点一下卡片展开「详细 / 留成果 / 删除」；长按拖到别的格子 = 改它有多着急、多重要。"
+                ? "点一下卡片展开「详细 / 转小项 / 留成果 / 删除」；长按卡片拖到别的格子 = 改它有多着急、多重要。"
                 : "再点一次底部这条标题，回到四象限。";
         }
 
@@ -986,7 +1274,14 @@ namespace PersonalHub.Client
                 TextColor = isPlanBand ? DeepInk : DoneInk,
             };
 
-            if (!isPlanBand) body.TextDecorations = TextDecorations.Strikethrough;
+            if (!isPlanBand)
+            {
+                body.TextDecorations = TextDecorations.Strikethrough;
+                // 「已落实」折叠带里的卡片点正文也弹完成详情，跟四象限格子里的已落实卡一致
+                var infoTap = new TapGestureRecognizer();
+                infoTap.Tapped += (_, _) => _ = ShowDoneInfoAsync(idea);
+                body.GestureRecognizers.Add(infoTap);
+            }
 
             info.Children.Add(body);
 

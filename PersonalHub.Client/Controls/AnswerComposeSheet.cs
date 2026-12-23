@@ -57,7 +57,6 @@ namespace PersonalHub.Client.Controls
         private AnswerComposeSheet(VoiceService voice, string? prefill)
         {
             _voice = voice;
-            BackgroundColor = Color.FromArgb("#66000000");
 
             var card = new Border
             {
@@ -188,9 +187,14 @@ namespace PersonalHub.Client.Controls
             body.Children.Add(actions);
 
             card.Content = body;
-            // 点遮罩空白处收起；卡片吞掉点击（Border 收不到，用内容层手势挡住冒泡）
-            Content = new Grid { Children = { card } };
-            Content.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => Finish(null)) });
+            // 点遮罩空白处收起。
+            // 关键：这个 Tap 必须挂在**独立的遮罩 View** 上，绝不能挂在包着 Editor 的根 Grid 上。
+            // 否则 Android 上父容器的 GestureDetector 会和 EditText 的原生文本选择 ActionMode
+            // 打架：长按/插入时反复弹「全选/自动填充/选择」，输入法剪贴板内容也点不进输入框。
+            // 与 TextEditorPage / ArtifactPage / IdeaActionSheet 的独立 dim 写法保持一致。
+            var dim = new BoxView { Color = Color.FromArgb("#66000000") };
+            dim.GestureRecognizers.Add(new TapGestureRecognizer { Command = new Command(() => Finish(null)) });
+            Content = new Grid { Children = { dim, card } };
 
             _thumb.Source = null;
             ThumbFrameRef = thumbFrame;
