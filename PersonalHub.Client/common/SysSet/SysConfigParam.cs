@@ -1,7 +1,4 @@
-using CommunityToolkit.Mvvm.ComponentModel;
 using System;
-using System.ComponentModel;
-using System.Runtime.CompilerServices;
 using System.Text.Json;
 
 namespace PersonalHub.Client.common.SysSet
@@ -9,41 +6,29 @@ namespace PersonalHub.Client.common.SysSet
     /// <summary>
     /// 系统配置中心（R31）：全项目所有落盘数据都经这里读写，键名与默认值集中在
     /// SysConfigParam.define.cs 声明。
+    /// 只负责"存值 + 落盘"，不碰界面、不发通知、不做语言/主题切换动作。
     /// </summary>
     [Serializable]
-    public partial class SysConfigParam :INotifyPropertyChanged
+    public partial class SysConfigParam
     {
         private LanguageType _curLanguage = Defaults.Language;
 
         private bool _autoRecordMoney = Defaults.AutoRecordMoney;
 
-
-        public event PropertyChangedEventHandler? PropertyChanged;
-
-        private void OnPropertyChanged([CallerMemberName] string? name = null)
-             => PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(name));
         /// <summary>
         /// 自动记账开关
         /// </summary>
-
         public bool IsAutoRecordMoneyOpen
-        { 
+        {
             get => _autoRecordMoney;
 
             set
             {
-                //设置值
-                if(value == _autoRecordMoney) return;
+                if (value == _autoRecordMoney) return;
                 _autoRecordMoney = value;//改内存值
-                //写盘
-                Set(Keys.AutoRecordMoney,_autoRecordMoney);
-               
-                //通知
-                OnPropertyChanged();
+                Set(Keys.AutoRecordMoney, _autoRecordMoney);//写盘
             }
-            
-            
-          }
+        }
         public SysConfigParam()
         {
             _curLanguage = Get(Keys.SysConfig, Defaults.Language);
@@ -61,13 +46,6 @@ namespace PersonalHub.Client.common.SysSet
                 Set(Keys.SysConfig, _curLanguage);
             }
         }
-
-
-        public static string ToCultureCode(LanguageType type) => type switch
-        {
-            LanguageType.english => "en",
-            _ => "zh-CN",
-        };
 
         public static T Get<T>(string key, T fallback)
         {
@@ -92,7 +70,6 @@ namespace PersonalHub.Client.common.SysSet
 
             }
         }
-
 
         public static void Remove(string key)
         {

@@ -194,7 +194,8 @@ namespace PersonalHub.Client
                 AddFiveStep("① 立刻做（5~15 分钟能完）", LinkBlue, true, async () => await OnPrimaryAsync(card));
                 AddFiveStep("② 缩小到 60 分最小版", Ink, false, async () => await OnShrinkAsync(card));
                 AddFiveStep("③ 拆出今天可执行的一小步", Ink, false, async () => await OnSplitAsync(card));
-                AddFiveStep("④ 改期（选新时间）", Ink, false, async () => await OnRescheduleAsync(card));
+                AddFiveStep(card.IsRepeat ? "④ 再给一次机会（选延长起点）" : "④ 改期（选新时间）",
+                    Ink, false, async () => await OnRescheduleAsync(card));
                 AddFiveStep("⑤ 放弃（这事已不重要）", GoalRed, false, async () => await OnGiveUpAsync(card));
                 return;
             }
@@ -326,7 +327,7 @@ namespace PersonalHub.Client
             string tomorrow = TodoDays.AddDays(today, 1);
             string nextWeek = TodoDays.AddDays(today, 7);
             string? choice = await DisplayActionSheet(
-                $"改期 · {card.Text}", "取消", null,
+                card.IsRepeat ? $"再给一次机会 · {card.Text}" : $"改期 · {card.Text}", "取消", null,
                 "今天", "明天", "下周同一天", "自己选日期");
             if (choice is null || choice == "取消") return;
 
@@ -334,7 +335,9 @@ namespace PersonalHub.Client
             {
                 string day = choice == "今天" ? today : choice == "明天" ? tomorrow : nextWeek;
                 await _todos.RescheduleAsync(card.Idea.Id, day);
-                StatusLabel.Text = $"已改期到 {TodoDays.ToLabel(day)}。";
+                StatusLabel.Text = card.IsRepeat
+                    ? $"已按还差几次从 {TodoDays.ToLabel(day)} 起延长截止日，历史打卡全保留。"
+                    : $"已改期到 {TodoDays.ToLabel(day)}。";
                 await ReloadAsync();
                 return;
             }
@@ -375,7 +378,9 @@ namespace PersonalHub.Client
                 {
                     string day = picker.Date.ToString(TodoDays.Fmt);
                     await _todos.RescheduleAsync(card.Idea.Id, day);
-                    StatusLabel.Text = $"已改期到 {TodoDays.ToLabel(day)}。";
+                    StatusLabel.Text = card.IsRepeat
+                        ? $"已按还差几次从 {TodoDays.ToLabel(day)} 起延长截止日，历史打卡全保留。"
+                        : $"已改期到 {TodoDays.ToLabel(day)}。";
                     await ReloadAsync();
                 }
                 catch (Exception ex) { StatusLabel.Text = "操作失败：" + ex.Message; }
@@ -420,7 +425,7 @@ namespace PersonalHub.Client
         private static string SecondaryActionText(TodoCard card)
         {
             if (card.Achieved) return "再来一轮";
-            if (card.OverdueDays > 0) return "改期到今天";
+            if (card.OverdueDays > 0) return card.IsRepeat ? "再给一次机会" : "改期到今天";
             return "放弃";
         }
 

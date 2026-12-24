@@ -268,9 +268,16 @@ namespace PersonalHub.Client
             {
                 var result = await MediaPicker.PickPhotoAsync(new MediaPickerOptions { Title = "发一张图给复盘" });
                 if (result is null) return;
-                using var stream = await result.OpenReadAsync();
-                var (bytes, _, _) = await ArtifactImageCompressor.CompressAsync(stream);
-                _pendingImage = bytes;
+                byte[] raw;
+                using (var stream = await result.OpenReadAsync())
+                using (var ms = new MemoryStream())
+                {
+                    await stream.CopyToAsync(ms);
+                    raw = ms.ToArray();
+                }
+                var edited = await Controls.ImageCropPage.ShowAsync(raw);
+                if (edited is null) return;   // 取消裁切 = 放弃这次选图
+                _pendingImage = edited.Value.Bytes;
                 StatusLabel.Text = "图片已选，点「发送」一起发出（AI 暂不看图内容）";
                 StatusLabel.IsVisible = true;
                 ImageBtn.BackgroundColor = Color.FromArgb("#E8F1EA");

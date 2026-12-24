@@ -16,7 +16,7 @@
 - AI 训练纪律：模型只想不负责事实——facts 空整卡丢弃；id 必须在请求清单内；单次最多 3 张卡。
 - **自动时间片（R13）**：信号自动切段（`SegmentCapture.HandleSignal` 只在亮屏/解锁/熄屏/90 分钟超时切段）→ 候选标签 → 晚间"今日时间线"页批量确认 → 写 LocalBlock。v0 三件套（亮灭/应用使用/Wi-Fi），**定位不碰**。R31：必须用户显式点「记入」才写，没处理留 Status=0 下次还在。
 - **自动记账规则（R28）**：人工教一次→本地规则（`Services/PaymentRules.cs` Preferences+JSON，纯本地不同步）。规则=通知原文挖掉数字的骨架+金额索引+方向+来源。`PaymentCapture.Parse()` 顺序：本地规则→内置关键词清单；设置页只查看/停用/删除，**不做关键词编辑框**。`wallet_probes` 只留疑似支付；服务心跳用 `PaymentCapture.LastWalletNotificationAt`（别拿 probes[0].NotifiedAt）。
-- **待办逾期口径（R36，覆盖 R33）**：一次性待办只在锚点那天铺卡，**逾期项不再天天铺进"今日待办"**，改在"截止提醒"区呈现、详情页走 5 步法。没显式 Deadline 一律不算逾期。R33 的"延期铺到今天"已被用户反转——**别再按 R33 加回去**。5 步法（用户原创：①立刻做 ②缩小60分最小版 ③拆今天一小步 ④改期 ⑤放弃；②存 `todo_rules.ShrunkText` 不覆盖原文，③生成独立新待办）。
+- **待办逾期口径（R36，覆盖 R33；R51 补 ④ 口径）**：一次性待办只在锚点那天铺卡，**逾期项不再天天铺进"今日待办"**，改在"截止提醒"区呈现、详情页走 5 步法。没显式 Deadline 一律不算逾期。R33 的"延期铺到今天"已被用户反转——**别再按 R33 加回去**。5 步法（用户原创：①立刻做 ②缩小60分最小版 ③拆今天一小步 ④改期/再给一次机会 ⑤放弃；②存 `todo_rules.ShrunkText` 不覆盖原文，③生成独立新待办）。**R51（12-24 拍板）**：打卡类重复待办的 ④「再给一次机会」= 历史打卡全保留、进度不清零，按「还差几次」把截止日(WindowEnd)往后延长、只延不缩（`RescheduleAsync` 只改 `WindowDays`，`RoundStart`/`Round`/打卡全不动；旧版只挪 RoundStart 会平移窗口导致日期乱跳）；**否决"进度归零重开一轮"**。`GetDueRemindersAsync` 过滤已达标的重复待办（完成即消失、不倒计时，达标卡仍在当日待办区走"再来一轮/结束这次/放弃"）。
 - **象限→今日待办（R45，用户 12-18 拍板）**：**Ⅰ整体≠今日待办**（否则没做完的Ⅰ项天天铺，违背 R36）。唯一连接是显式动作：**拖进Ⅰ = 打「今天做」标记**（`LocalIdea.TodayPick`=yyyy-MM-dd，拖出即清）；当天进一次日历待办，次日自然消失，不进截止提醒、不算逾期，也不建 `todo_rules`。`TodoService.GetCardsForDayAsync/GetPendingDaysAsync/GetAllCardsAsync` 读这个标记，`BuildTodayPickCard` 出无 Rule 的一次性卡；升级时 `MigrateQuadrantTodayPickOnceAsync` 一次性把存量Ⅰ项补齐（配置键只跑一次）。字段随 proto `today_pick=22` 同步，服务端要重建重启。
 - **目标/OKR**：`LocalGoal` 刻意很瘦（Title/Status/NextStep/SourceIdeaId/CurrentStepId/IsCurrent/StartedAt）——"累计投入/趋势全是查出来的，存下来会错"。`LocalGoalStep` 目标内任务（Status 0待办1进行2完成3放弃4阻塞）。OKR（12-16 讨论未动手）：缺中间层 KR（可量化结果+数值进度）；KR 目标值/进度必须查 SQLite+用户拍板，不让模型编。`GoalListPage` 目前未调用任何 AI。
 - **问题本（R41，一题多答）**：`LocalQuestion`(questions) + `LocalAnswer`(answers, QuestionId 软引用) + `AnswerImageStore`(answer_images)。回答数/最近回答**现查不落库**。proto `QuestionService` 四 rpc，图走 `bytes`。`QuestionService` 做摘要+CRUD；列表页 `QuestionListPage`，详情 `QuestionDetailPage`（默认倒序可切正序、只给"🖼 有图片"标志点开走 `ArtifactViewPage`、右上角＋弹 `Controls/AnswerComposeSheet.cs`，语音留接口）。
@@ -64,4 +64,4 @@
 - 强调"先沟通再动手"：方案先过再写码，没想清的点先问。
 - 别为习惯造工具（R24 冻结）：先问"你现在真在用类似的东西吗"。
 - **复盘**是用户自认短板，形态该是**对话式引导**（一次一问），不是四框表单。
-- 成果/图片（R39）：未落实小项不得留成果入口；`ArtifactKind` 0文字链接/1图片/2语音占位；图单开 `artifact_images` 附属表（JPEG BLOB），Android 压长边1080/JPEG75 抹 EXIF，proto 走 bytes，gRPC 限 16MB。
+- 成果/图片（R39/R50）：未落实小项不得留成果入口；`ArtifactKind` 0文字链接/1图片/2语音占位；图单开 `artifact_images` 附属表（JPEG BLOB），proto 走 bytes，gRPC 限 16MB。**R50 改手动裁切+清晰度**：用户否决自动裁（分不清黑边与深色界面会误裁），选图后统一进 `Controls/ImageCropPage.cs`（三入口：ArtifactPage/AnswerComposeSheet/ReviewChatPage）自由拖框+4档清晰度滑杆+实时预览真JPEG与KB，所见即所得；压缩档位表在 `Services/ArtifactImageCompressor.cs` `Levels`（1080/75→2560/95，默认清晰1920/90），预览与保存共用 `CropCompressBitmap`。只动客户端，老图不受影响。

@@ -142,7 +142,7 @@ checkBoxzwjRecordLogicSynchronized
 
    工步保存信息，保存到里面去。
 
-   ![71729e09d64c692899888e8ea11f7540](C:\Users\Administrator\AppData\Roaming\DingTalk\d571cafa570ac2ed3145_v3\resource_cache\71\71729e09d64c692899888e8ea11f7540.png)
+   <img src="C:\Users\Administrator\AppData\Roaming\DingTalk\d571cafa570ac2ed3145_v3\resource_cache\71\71729e09d64c692899888e8ea11f7540.png" alt="71729e09d64c692899888e8ea11f7540" style="zoom:200%;" />
 
    
 

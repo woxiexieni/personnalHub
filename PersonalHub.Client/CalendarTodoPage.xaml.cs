@@ -795,10 +795,10 @@ namespace PersonalHub.Client
             }
             else if (card.OverdueDays > 0)
             {
-                // 一次性延期没有"打卡补次数"这回事 —— 只有落实 / 改期 / 放弃
+                // 一次性延期没有"打卡补次数"这回事；打卡类④是"再给一次机会"（按剩余次数延长截止日）
                 choice = card.IsRepeat
                     ? await DisplayActionSheet($"{card.Text} · {card.StatusText}", "取消", null,
-                        "① 今天补一次", "④ 改期到今天", "⑤ 放弃")
+                        "① 今天补一次", "④ 再给一次机会（延长截止日）", "⑤ 放弃")
                     : await DisplayActionSheet($"{card.Text} · {card.StatusText}", "取消", null,
                         "④ 改期到今天", "⑤ 放弃");
             }
@@ -825,7 +825,11 @@ namespace PersonalHub.Client
                         break;
                     case "④ 改期到今天":
                         await _todos.RescheduleAsync(card.Idea.Id, TodoDays.Today());
-                        StatusLabel.Text = "窗口已挪到今天，进度保留。";
+                        StatusLabel.Text = "截止日已改到今天，进度保留。";
+                        break;
+                    case "④ 再给一次机会（延长截止日）":
+                        await _todos.RescheduleAsync(card.Idea.Id, TodoDays.Today());
+                        StatusLabel.Text = "已按还差几次延长截止日，历史打卡全保留。";
                         break;
                     case "⑤ 放弃":
                     case "作废这条":

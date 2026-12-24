@@ -215,8 +215,16 @@ namespace PersonalHub.Client.Controls
             {
                 var result = await MediaPicker.PickPhotoAsync(new MediaPickerOptions { Title = "选一张图" });
                 if (result is null) return;
-                using var stream = await result.OpenReadAsync();
-                var (bytes, w, h) = await ArtifactImageCompressor.CompressAsync(stream);
+                byte[] raw;
+                using (var stream = await result.OpenReadAsync())
+                using (var ms = new MemoryStream())
+                {
+                    await stream.CopyToAsync(ms);
+                    raw = ms.ToArray();
+                }
+                var edited = await ImageCropPage.ShowAsync(raw);
+                if (edited is null) return;   // 取消裁切 = 放弃这次选图
+                var (bytes, w, h) = edited.Value;
                 _imageBytes = bytes;
                 _imageW = w;
                 _imageH = h;

@@ -5,6 +5,7 @@ using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using Microsoft.Maui.Converters;
+using Microsoft.Maui.Controls;
 
 namespace PersonalHub.Client.common.converters
 {
@@ -41,10 +42,10 @@ namespace PersonalHub.Client.common.converters
 
         public object? ConvertBack(object? value, Type targetType, object? parameter, CultureInfo culture)
         {
-            if (value == null) 
-                return false;
-
-            return value.ToString();
+            // 选中时(value=true)把对应参数 1/2/3 写回 radioTest；取消选中不写回，避免互相覆盖
+            if (value is bool b && b && int.TryParse(parameter?.ToString(), out int v))
+                return v;
+            return Binding.DoNothing;
         }
     }
 

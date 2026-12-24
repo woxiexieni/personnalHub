@@ -9,6 +9,7 @@ using System.Resources;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Threading.Tasks;
+using PersonalHub.Client.common.SysSet;
 
 
 namespace PersonalHub.Client.common.Helper
@@ -44,6 +45,13 @@ namespace PersonalHub.Client.common.Helper
         }
 
         
+
+        /// <summary>把语言枚举翻译成 CultureCode（从 SysConfigParam 搬来，翻译动作归语言_helper）。</summary>
+        public static string ToCultureCode(SysConfigParam.LanguageType type) => type switch
+        {
+            SysConfigParam.LanguageType.english => "en",
+            _ => "zh-CN",
+        };
 
         /// <summary>切换语言：改选中 culture + 同步线程 CurrentUICulture + 通知所有 [key] 绑定重取。</summary>
         public void setCulture(string culture)
