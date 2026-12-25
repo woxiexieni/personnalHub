@@ -37,5 +37,14 @@ namespace PersonalHub.Client.ViewModels
             get => _sysConfigParam.IsAutoRecordMoneyOpen;
             set => _sysConfigParam.IsAutoRecordMoneyOpen = value;
         }
+
+        private int _IsSelected = 0;
+
+        public int IsSelected
+        {
+            get { return _IsSelected; }
+            set { _IsSelected = value; }
+        }
+
     }
 }

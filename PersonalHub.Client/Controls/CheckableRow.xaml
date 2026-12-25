@@ -1,0 +1,35 @@
+<?xml version="1.0" encoding="utf-8" ?>
+<ContentView xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="PersonalHub.Client.Controls.CheckableRow"
+             x:Name="Root">
+    <!--Name 给这个实例起一个别名-->
+    <!--Padding="A,B" 左右= A,上下 = B-->
+    <Grid 
+          
+          ColumnDefinitions="*,auto"
+          RowDefinitions="auto,auto"
+          Padding="12,10">
+
+        <Label  Grid.Column="0"
+                Grid.Row="0"
+                Text="{Binding Text,Source={x:Reference Root}}"
+               FontSize="14"
+               TextColor="Black"
+               VerticalOptions="Center"/>
+
+        <Label  Grid.Column="1"
+                Grid.Row="0"
+                Text="√"
+                TextColor="Green"
+                IsVisible="{Binding IsSelected,Source={x:Reference Root}}"/>
+
+        <BoxView Grid.Row="1"
+                 HeightRequest="1"
+                 Color="Grey"/>
+
+    </Grid>
+
+
+
+</ContentView>

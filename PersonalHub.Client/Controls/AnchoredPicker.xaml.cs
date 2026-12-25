@@ -79,12 +79,4 @@ public partial class AnchoredPicker : ContentView
 	}
 
 }
-//¼Ì³ÐIValueConverterµÄ×ª»»Æ÷
-public sealed class EqualConverter : IValueConverter
-{
-    public object Convert(object value, Type targetType, object parameter, CultureInfo culture)
-        => value is object[] pair && pair.Length == 2 && Equals(pair[0], pair[1]);
 
-    public object ConvertBack(object value, Type targetType, object parameter, CultureInfo culture)
-        => throw new NotImplementedException();
-}

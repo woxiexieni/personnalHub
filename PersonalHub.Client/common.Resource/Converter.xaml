@@ -3,9 +3,13 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
              xmlns:converter="clr-namespace:PersonalHub.Client.common.converters"
              x:Class="PersonalHub.Client.common.Resource.Converter">
-            <!--转换器的资源绑定字典-->
+    <!--转换器的资源绑定字典-->
 
-             <converter:commonConvert x:Key="commonConvert"/>
-            <converter:IsEqualIntConverter x:Key="IsEqualIntConverter"/>
+    <converter:commonConvert x:Key="commonConvert"/>
+    <converter:IsEqualIntConverter x:Key="IsEqualIntConverter"/>
+    <converter:IsMultiValueEqualConverter x:Key="IsMultiValueEqualConverter"/>
+
+
+
 
 </ResourceDictionary>

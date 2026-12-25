@@ -5,13 +5,9 @@
              xmlns:helper="clr-namespace:PersonalHub.Client.common.Helper"
              x:Class="PersonalHub.Client.Controls.AnchoredPicker"
              x:Name="Root">
-    <!--不懂这个是干什么的-->
-    <!--继承IValueConverter的转换器-->
-    <ContentView.Resources>
-        <ctrl:EqualConverter x:Key="Eq" />
-    </ContentView.Resources>
 
-    <Grid RowDefinitions="Auto,Auto" RowSpacing="4" ColumnDefinitions="*,Auto">
+
+    <Grid RowDefinitions="Auto" ColumnDefinitions="*,Auto">
         <!--卡片1-->
         <Border Grid.Row="0"
         Background="White"
@@ -41,9 +37,11 @@
         </Border>
         
         <!--显示的下拉框列表-->
+        <!--Zindex表示叠放顺序-->
 
         <Border x:Name="Popup" Grid.Row="1"
                 IsVisible="False"
+                ZIndex="10"
                 Background="White"
                 Stroke="Gray"
                 StrokeThickness="1"
@@ -58,13 +56,16 @@
                             HeightRequest="120">
                 <CollectionView.ItemTemplate>
                     <DataTemplate>
-                        <Grid RowDefinitions="Auto,Auto" Padding="12,10">
-                            <Label Grid.Row="0" Text="{Binding .}"
-                                   TextColor="#2C2C2A" FontSize="14"
-                                   VerticalOptions="Center" />
-                            <!--分割线：DataTemplate 只能有一个根元素，必须放进 Grid 里-->
-                            <BoxView Grid.Row="1" HeightRequest="1" Color="Grey" Margin="0,6,0,0"/>
-                        </Grid>
+                        <ctrl:CheckableRow Text="{Binding .}">
+                            <ctrl:CheckableRow.IsSelected>
+                                <MultiBinding Converter="{StaticResource IsMultiValueEqualConverter}">
+                                    <Binding Path="."/>
+                                   
+                                    <Binding Path="SelectedItem" Source="{x:Reference Root}"/>
+                                   
+                                </MultiBinding>
+                            </ctrl:CheckableRow.IsSelected>
+                        </ctrl:CheckableRow>
                     </DataTemplate>
                 </CollectionView.ItemTemplate>
             </CollectionView>
