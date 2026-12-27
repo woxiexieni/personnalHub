@@ -6,11 +6,13 @@
              x:Class="PersonalHub.Client.App">
     <Application.Resources>
         <ResourceDictionary>
-            <ResourceDictionary.MergedDictionaries>
+            <ResourceDictionary.MergedDictionaries>  
+                <!--集合-->
+                <!--静态资源文件，讲颜色字体这些东西相当于全局变量-->
                 <ResourceDictionary Source="Resources/Styles/Colors.xaml" />
                 <ResourceDictionary Source="Resources/Styles/Styles.xaml" />
                 <ResourceDictionary Source="Resources/Styles/DirectoryRow.xaml" />
-                
+                <ResourceDictionary Source="/common.Resource/Converter.xaml"/>
             </ResourceDictionary.MergedDictionaries>
         </ResourceDictionary>
     </Application.Resources>

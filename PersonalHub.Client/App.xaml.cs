@@ -18,7 +18,7 @@ namespace PersonalHub.Client
 
             // 启动时把配置里的语言灌进运行时单例：config 是磁盘真值，
             // languageExtention 只管渲染，两处在这里对齐一次。
-            languageExtention.instance.setCulture(SysConfigParam.ToCultureCode(sysConfig.curLanguage));
+            languageExtention.instance.setCulture(languageExtention.ToCultureCode(sysConfig.curLanguage));
 
             MainPage = new AppShell();
         }

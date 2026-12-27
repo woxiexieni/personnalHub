@@ -442,9 +442,11 @@ namespace PersonalHub.Client.Services
         }
 
         /// <summary>
-        /// 5 步法④改期：重复待办挪本轮窗口起始日、进度保留；一次性待办直接改截止日。
-        /// 两种都用同一个 newDayKey，区别只在写哪个字段 —— IsDueOn 对一次性读 Deadline，
-        /// 只改 RoundStart 会"改了没反应"。
+        /// 5 步法④「再给一次机会」（用户 2026-12-24 重新拍板，覆盖旧版"改期"口径）：
+        /// · 一次性待办：直接把截止日改到 newDayKey。
+        /// · 打卡类重复待办：不动 RoundStart / Round / 历史打卡（进度全保留），
+        ///   只按「还差几次没完成」把截止日（窗口末日）往后延长，给足补齐的天数；
+        ///   且只延不缩 —— 原截止日更晚就保持原样，绝不出现"一改反而提前"的怪事。
         /// </summary>
         public async Task RescheduleAsync(string ideaId, string newDayKey)
         {
@@ -457,7 +459,17 @@ namespace PersonalHub.Client.Services
                     0, 0, 0, TimeSpan.Zero).ToUnixTimeMilliseconds();
             }
             else
-                rule.RoundStart = newDayKey;
+            {
+                int done = await ProgressAsync(rule.Id, rule.Round).ConfigureAwait(false);
+                int left = Math.Max(1, rule.TargetDays - done);   // 还差几次，至少给 1 天
+                // 从 newDayKey（"今天/明天/自选"）起留 left 天（含起点那天）
+                string newEnd = TodoDays.AddDays(newDayKey, left - 1);
+                string oldEnd = WindowEnd(rule);
+                // 只延不缩：原窗口末日更晚就保留，绝不把截止日往回拽
+                if (string.CompareOrdinal(oldEnd, newEnd) > 0) newEnd = oldEnd;
+                // 只拉长窗口天数，RoundStart 不动 → 历史打卡日期、证据链全部原样
+                rule.WindowDays = Math.Max(1, TodoDays.Diff(rule.RoundStart, newEnd) + 1);
+            }
             rule.Retired = false;
             await SaveRuleAsync(rule).ConfigureAwait(false);
         }
@@ -664,7 +676,7 @@ namespace PersonalHub.Client.Services
         /// </summary>
         public async Task<List<DueReminder>> GetDueRemindersAsync()
         {
-            var (ideas, rules, _) = await LoadAllAsync().ConfigureAwait(false);
+            var (ideas, rules, checkins) = await LoadAllAsync().ConfigureAwait(false);
             string today = TodoDays.Today();
             var result = new List<DueReminder>();
 
@@ -674,6 +686,14 @@ namespace PersonalHub.Client.Services
                 // 没规则行的不是待办（想法库里的计划行动），不该出现在"截止提醒"里。
                 if (!rules.TryGetValue(idea.Id, out var r)) continue;
                 if (r.Retired) continue;
+
+                // 打卡类本轮已达标 → 从截止提醒消失（用户 2026-12-24：完成了就不该再倒计时）
+                // 达标后卡片仍留在当日待办区，走"再来一轮 / 结束这次 / 放弃"，与截止提醒分工明确。
+                if (r.RepeatMode == 1 && r.TargetDays > 0)
+                {
+                    int done = checkins.TryGetValue((r.Id, r.Round), out var list) ? list.Count : 0;
+                    if (done >= r.TargetDays) continue;
+                }
 
                 string due = DueKeyOf(r, idea);
                 if (string.IsNullOrEmpty(due)) continue;

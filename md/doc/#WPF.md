@@ -4,7 +4,24 @@
 >
 > [list<T>,ObservableCollection<T>,ThreadSafeObservableCollection<T>](#[list<T>,ObservableCollection<T>,ThreadSafeObservableCollection<T>]())
 >
-> 
+> **[ResourceDictionary.MergedDictionaries](#ResourceDictionary.MergedDictionaries)**
+>
+> **[转换器IValueConverter](#IValueConverter )** 
+>
+> [x:Static · Static/DynamicResource · Binding 三种取值](#x:Static · Static/DynamicResource · Binding 三种取值)
+>
+> DataContext · 勾选回写 · IsEnabled 联动
+>
+> 结构复用 附加属性 · Style · RelativeSource
+>
+> ### [MAUI手搓一个自定义控件绑定属性](#MAUI手搓一个自定义控件绑定属性)
+>
+> C#和C++程序互相调用 D:\work\src\develop\Common\Ndc\NdcReaderLoader.cs 里面
+>
+> SDK 项目
+>
+> `Application.Current.Resources.MergedDictionaries`（应用程序级总字典）。
+> [SysConfigParam 配置类和INotifyPropertyChanged 接口解耦；](#SysConfigParam 配置类INotifyPropertyChanged 接口解耦)
 
 > ### #WPF随机
 >
@@ -93,7 +110,7 @@
 >    dispatcher.Invoke(() => StepItemList.Add(...));
 >    ```
 >
->    
+> 
 >
 > 3. ThreadSafeObservableCollection<T>自写的一个集合，继承 ObservableCollection<T>.解决不停使用dispatcher进行调度问题（追求代码完美）。
 >
@@ -101,62 +118,62 @@
 >    public class ThreadSafeObservableCollection<T> : ObservableCollection<T>
 >    {
 >        private readonly Dispatcher dispatcher;
->    
+>       
 >        public ThreadSafeObservableCollection()
 >            : this(Enumerable.Empty<T>())
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(Dispatcher dispatcher)
 >            : this(Enumerable.Empty<T>(), dispatcher)
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(IEnumerable collection)
 >            : this(collection, Application.Current.Dispatcher)
 >        {
 >        }
->    
+>       
 >        public ThreadSafeObservableCollection(IEnumerable collection, Dispatcher dispatcher)
 >        {
 >            this.dispatcher = dispatcher;
->    
+>       
 >            foreach (T item in collection)
 >            {
 >                this.Add(item);
 >            }
 >        }
->    
+>       
 >        protected override void SetItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.SetItem(index, item));
 >        }
->    
+>       
 >        protected override void MoveItem(int oldIndex, int newIndex)
 >        {
 >            this.ExecuteOrInvoke(() => base.MoveItem(oldIndex, newIndex));
 >        }
->    
+>       
 >        protected override void ClearItems()
 >        {
 >            this.ExecuteOrInvoke(base.ClearItems);
 >        }
->    
+>       
 >        protected override void InsertItem(int index, T item)
 >        {
 >            this.ExecuteOrInvoke(() => base.InsertItem(index, item));
 >        }
->    
+>       
 >        protected override void RemoveItem(int index)
 >        {
 >            this.ExecuteOrInvoke(() => base.RemoveItem(index));
 >        }
->    
+>       
 >        private void ExecuteOrInvoke(Action action)
 >        {
 >            if (this.dispatcher == null)
 >                return;
->    
+>       
 >            if (this.dispatcher.CheckAccess())
 >            {
 >                action();
@@ -169,6 +186,47 @@
 >    }
 >    ```
 >
->    
+> ### #ResourceDictionary.MergedDictionaries
+>
+> ```
+> WPF ResourceDictionary 的一个集合属性.
+> personnalhub也有，写在app.xaml里面，之后就可以用staticResource使用。
+> ```
+>
+> `DynamicResource`：保留一个 “引用”，用到的时候再查，资源变更自动更新
+>
+> <Setter> 样式Style里面用来给依赖属性赋值的单元。(DependencyProperty)
+>
+> ### #IValueConverter :想自定义转换器，需要手搓一个类继承这个接口（ok)
+>
+> ```
+> 3步
+> 写一个继承IValueConverter的类，
+> 然后就是在Converter.xaml注册key.
+> 直接使用就行
+> ```
+
+### #x:Static · Static/· Binding 三种取值
+
+> 1. Static 我的理解就是写一个resourceDixtarty，在app.xaml注册到resource merge里面，
+>
+>    使用就可以用staticsource.
+>
+> 2. DynamicResource ==如何实现动态更新主题。
+>    写color.white,color.red,等资源文件。app.xaml注册到Dictionary<string, ResourceDictionary> 里面暂存。
 >
 > 
+
+### SysConfigParam 配置类INotifyPropertyChanged 接口解耦
+
+> 使用MVVM架构把各功能分开来
+> M:model数据 SysConfigParam 
+>  V · View 界面菜单和餐桌：给人看
+>
+> VM · ViewModel  服务员：端菜+记单
+>
+> 今天才是把MVVM这个架构完整的体会了一下。
+>
+> 而且有些时xaml自己带的那个XAML就可以作为VM来进行处理。
+>
+> **逻辑重不重、要不要在多个地方用**——两条都"是"就拆独立 VM，两条都"否"就 `DataContext = this` 省事。

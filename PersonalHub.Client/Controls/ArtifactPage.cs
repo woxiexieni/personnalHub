@@ -312,8 +312,16 @@ namespace PersonalHub.Client.Controls
                 var file = await Microsoft.Maui.Media.MediaPicker.Default.PickPhotoAsync();
                 if (file is null) return;   // 放弃选图，不是错误
 
-                using var stream = await file.OpenReadAsync();
-                var (bytes, w, h) = await ArtifactImageCompressor.CompressAsync(stream);
+                byte[] raw;
+                using (var stream = await file.OpenReadAsync())
+                using (var ms = new MemoryStream())
+                {
+                    await stream.CopyToAsync(ms);
+                    raw = ms.ToArray();
+                }
+                var edited = await ImageCropPage.ShowAsync(raw);
+                if (edited is null) return;   // 取消裁切 = 放弃这次选图
+                var (bytes, w, h) = edited.Value;
                 _imageBytes = bytes;
                 _imageW = w;
                 _imageH = h;

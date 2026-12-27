@@ -1,27 +1,19 @@
-
 using PersonalHub.Client.common.Helper;
 using PersonalHub.Client.common.SysSet;
-using System.Linq;
-
-
+using PersonalHub.Client.ViewModels;
 namespace PersonalHub.Client.Controls;
-
 
 public partial class About : ContentPage
 {
-
-    public SysConfigParam _sysConfigParam;
-
-
-
+    private readonly SysConfigParam _sysConfigParam;
 
     public About(SysConfigParam sysConfigParam)
-	{
+    {
         _sysConfigParam = sysConfigParam;
-		InitializeComponent();
+        InitializeComponent();
 
-        //绑定上下文
-        BindingContext = _sysConfigParam;
+        // 界面不再直接拿配置对象当数据源，改由 ViewModel 接线
+        BindingContext = new AboutViewModel(sysConfigParam);
 
         LangPicker.ItemsSource = Enum.GetValues<SysConfigParam.LanguageType>()
             .ToArray();
@@ -30,17 +22,14 @@ public partial class About : ContentPage
 
         // 订阅放在赋值之后：避免构造时设 SelectedItem 就误触发回调
         LangPicker.SelectedItemChanged += OnLangChanged;
-
     }
 
     private void OnLangChanged(object? sender, EventArgs e)
     {
         if (LangPicker.SelectedItem is not SysConfigParam.LanguageType picked) return;
 
-        // 一处写配置（setter 自动落盘），一处处渲染，两边用同一个转换函数
+        // 一处写配置（落盘），一处切语言（干活）；翻译函数归 languageExtention
         _sysConfigParam.curLanguage = picked;
-        languageExtention.instance.setCulture(SysConfigParam.ToCultureCode(picked));
+        languageExtention.instance.setCulture(languageExtention.ToCultureCode(picked));
     }
-
-
 }

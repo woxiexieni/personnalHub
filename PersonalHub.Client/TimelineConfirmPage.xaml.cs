@@ -279,7 +279,19 @@ namespace PersonalHub.Client
             {
                 if (string.IsNullOrEmpty(seg.PieceCode))
                 {
-                    TogglePanel("标签");
+                    // 没标签时别去 TogglePanel("标签")：那会让「记入」看起来像「标签」被点，
+                    // 而且 TogglePanel 是切换逻辑，面板本就开着时还会把它关掉。
+                    // 直接弹选择表，选完立刻记入，一步到位。
+                    string[] choices = Pieces.All
+                        .Select(p => $"{p.Emoji} {_settings.DisplayName(p.Code)}")
+                        .ToArray();
+                    string pick = await DisplayActionSheet(
+                        "这段还没标签，选一个就直接记入", "取消", null, choices);
+                    if (string.IsNullOrEmpty(pick)) return;
+                    var chosen = Pieces.All.FirstOrDefault(
+                        p => $"{p.Emoji} {_settings.DisplayName(p.Code)}" == pick);
+                    if (chosen is null) return;
+                    await ApplySegmentAsync(seg, chosen.Code, confirmed: true);
                     return;
                 }
                 await ApplySegmentAsync(seg, seg.PieceCode, confirmed: true);
