@@ -406,27 +406,10 @@ namespace PersonalHub.Client
             tap.Tapped += (_, _) => ToggleExpand(idea.Id);
             head.GestureRecognizers.Add(tap);
 
-            var bar = BuildActionBar(idea);
-            _actionBars[idea.Id] = bar;
-
-            // 重画之后保持原来那条的展开状态：否则点完「已落实」再回来，操作条自己收起来了，
-            // 想接着留成果还得重新点一次卡。
-            if (idea.Id == _expandedId) bar.IsVisible = true;
-
-            // 拖拽手柄：照时间线确认页已跑通的方案 —— 拖手势必须挂在**没有其它手势**的独立 View 上。
-            // 之前给整卡/头部挂原生长按全失败：head 有 Tap（Android 上变成 OnTouchListener 消费触摸），
-            // 触摸先被子手势截获，父卡的长按 drag 永远收不到。手柄只挂 drag，一按就起拖，稳。
-            // 手柄是 head 的兄弟节点（不是子节点），点标题展开与长按拖动互不抢触摸。
-            var handle = new Label
-            {
-                Text = "⠿  长按拖动换格",
-                FontSize = 11,
-                HorizontalTextAlignment = TextAlignment.End,
-                Padding = new Thickness(0, 2, 2, 2),
-                HeightRequest = 22,
-            };
-            handle.SetAppThemeColor(Label.TextColorProperty,
-                Color.FromArgb("#9A9890"), Color.FromArgb("#6E6C66"));
+            // 拖拽源：Tap 和 Drag 挂在**同一个 head** 上。MAUI 会把它们放进同一个 GestureDetector，
+            // 短按=Tapped 展开、长按=DragStarting 起拖，两者不抢触摸 —— 这就是 751f7c7 之前的做法。
+            // 751f7c7 改成 Android 原生长按后反而失效（子 View 的 Tap 把长按吃了），这里恢复回来。
+            // 按钮（详细/成果/删除）放在 bar（head 的兄弟节点），点击不经过 head 手势，仍可点。
             var drag = new DragGestureRecognizer();
             drag.DragStarting += (_, e) =>
             {
@@ -436,12 +419,19 @@ namespace PersonalHub.Client
                 try { e.Data.Text = idea.Id; }
                 catch { /* 个别平台不支持 Text */ }
             };
-            handle.GestureRecognizers.Add(drag);
+            head.GestureRecognizers.Add(drag);
+
+            var bar = BuildActionBar(idea);
+            _actionBars[idea.Id] = bar;
+
+            // 重画之后保持原来那条的展开状态：否则点完「已落实」再回来，操作条自己收起来了，
+            // 想接着留成果还得重新点一次卡。
+            if (idea.Id == _expandedId) bar.IsVisible = true;
 
             var stack = new VerticalStackLayout
             {
                 Spacing = 0,
-                Children = { handle, head, bar },
+                Children = { head, bar },
             };
 
             var card = new Border
@@ -589,9 +579,9 @@ namespace PersonalHub.Client
 
         private void AttachDrop(View cell, bool urgent, bool important)
         {
-            // 落点统一用 MAUI DropGestureRecognizer —— 与时间线确认页跑通的方案一致，
-            // 也和卡片手柄上的 DragGestureRecognizer 天然配套（同一套手势通道）。
-            // 之前 Android 用原生 SetOnDragListener 配原生 LongClick 起拖，两端都收不到事件。
+            // 落点用 MAUI DropGestureRecognizer（751f7c7 之前的做法），与卡片 head 上的
+            // DragGestureRecognizer 走同一套手势通道。只挂外层格子，不给内层 ScrollView 挂 ——
+            // 给 ScrollView 挂 drop 手势会抢走触摸，导致象限内上下滑动失效。
             var drop = new DropGestureRecognizer { AllowDrop = true };
 
             drop.DragOver += (_, e) =>
@@ -613,26 +603,6 @@ namespace PersonalHub.Client
             };
 
             cell.GestureRecognizers.Add(drop);
-
-            // 格子内容在 ScrollView 里，drop 挂在最外层 Grid 有时收不到落在内层卡片的事件；
-            // 内容区再挂一份，同一格任一处松手都能落。两个 drop 共用同一组回调。
-            if (cell is Grid grid && grid.Children.Count >= 2 && grid.Children[1] is Grid inner
-                && inner.Children.OfType<ScrollView>().FirstOrDefault() is ScrollView scroll)
-            {
-                var innerDrop = new DropGestureRecognizer { AllowDrop = true };
-                innerDrop.DragOver += (_, e) =>
-                {
-                    scroll.Opacity = 0.72;
-                    e.AcceptedOperation = DataPackageOperation.Copy;
-                };
-                innerDrop.DragLeave += (_, _) => scroll.Opacity = 1;
-                innerDrop.Drop += async (_, e) =>
-                {
-                    scroll.Opacity = 1;
-                    await OnDroppedAsync(e, urgent, important);
-                };
-                scroll.GestureRecognizers.Add(innerDrop);
-            }
         }
 
         private async Task OnDroppedAsync(DropEventArgs e, bool urgent, bool important)
